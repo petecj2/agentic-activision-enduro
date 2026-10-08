@@ -278,6 +278,12 @@ local function apply_action(act)
       if PEDALS[act.pedal] ~= nil then held_pedal = act.pedal
       else log("warn", "ignoring unknown pedal: " .. tostring(act.pedal)) end
     end
+    if act.snap then
+      -- A snapshot of the current screen into -snapshot_directory. Needs a
+      -- video path: under -video none MAME writes nothing.
+      local ok, err = pcall(function() machine.video:snapshot() end)
+      if not ok then log("warn", "snapshot failed: " .. tostring(err)) end
+    end
     if act.pulse then
       if act.pulse == "RESET" then
         pulse = { input = "RESET", until_frame = frame_count + PULSE_FRAMES }

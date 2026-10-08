@@ -199,10 +199,11 @@ def encode(packet: dict[str, Any]) -> bytes:
 
 
 def action(steer: Steer | None = None, pedal: Pedal | None = None, *,
-           reset: bool = False) -> dict[str, Any]:
+           reset: bool = False, snap: bool = False) -> dict[str, Any]:
     """Hold ``steer`` and ``pedal`` until changed. ``None`` keeps what is held,
     so ``action()`` alone is a no-op that just lets a frame pass. ``reset``
-    pulses Game Reset, which is what starts a race."""
+    pulses Game Reset, which arms a race. ``snap`` saves a screenshot (windowed
+    MAME only)."""
     packet: dict[str, Any] = {"type": PacketType.ACTION.value}
     if steer is not None:
         packet["steer"] = steer.value
@@ -210,6 +211,8 @@ def action(steer: Steer | None = None, pedal: Pedal | None = None, *,
         packet["pedal"] = pedal.value
     if reset:
         packet["pulse"] = "RESET"
+    if snap:
+        packet["snap"] = True
     return packet
 
 

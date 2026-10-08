@@ -219,7 +219,8 @@ class RaceTracker:
         if b.day != a.day:
             if b.day != a.day + 1:
                 self._odd(f, f"day went {a.day} -> {b.day}")
-            if b.cars_left != day_quota(b.day):
+            # A car can be passed on the very frame a day begins (seen in step 4).
+            if b.cars_left not in (day_quota(b.day), day_quota(b.day) - 1):
                 self._odd(f, f"day {b.day} started with {b.cars_left} to pass, "
                              f"expected {day_quota(b.day)}")
             if a.cars_left != 0:
@@ -229,6 +230,9 @@ class RaceTracker:
             self._close_day(f, a.cars_left)
             self.days.append(DayRecord(day=b.day, start_frame=f))
             out.append(self._emit(f, Event.NEW_DAY, day=b.day, cars_left=b.cars_left))
+            if b.cars_left == day_quota(b.day) - 1:
+                self.day.passed += 1
+                out.append(self._emit(f, Event.CAR_PASSED, cars_left=b.cars_left))
             if b.day == TROPHY_DAY:
                 out.append(self._emit(f, Event.TROPHY, day=b.day))
             return out

@@ -40,7 +40,11 @@ def test_cars_are_decoded_nearest_first_with_continuous_depth():
     ram[mm.CAR_SLOTS.addr - mm.RAM_BASE + 4] = 0xA6
     ram[mm.SCROLL.addr - mm.RAM_BASE] = 0x40
     cars = traffic.cars(bytes(ram))
-    assert [(c.slot, c.depth, c.lane) for c in cars] == [(1, 1.25, Lane.RIGHT), (4, 4.25, Lane.CENTRE)]
+    assert [(c.slot, c.depth, c.lane) for c in cars] == [(1, 1.5, Lane.RIGHT), (4, 4.5, Lane.CENTRE)]
+
+
+def test_scroll_only_takes_sixteen_values(observations):
+    assert {r[2] for r in observations} == set(range(0, traffic.SCROLL_PERIOD, 8))
 
 
 def test_fog_hides_depth_four_and_beyond():
@@ -71,7 +75,7 @@ def test_visible_depth_table_matches_the_screen(observations):
         if slot == 0:
             continue
         phase = phase_at(step)
-        depth = slot + bb / 256
+        depth = slot + bb / traffic.SCROLL_PERIOD
         predicted = depth < traffic.VISIBLE_DEPTH[phase]
         agree += predicted == bool(drawn)
         total += 1

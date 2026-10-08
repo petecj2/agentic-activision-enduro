@@ -119,6 +119,27 @@ def cmd_handshake(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def _parse_params(items: list[str]) -> dict:
+    """``--param target_speed=60 --param ram_view=true`` -> constructor kwargs."""
+    out = {}
+    for item in items:
+        key, _, raw = item.partition("=")
+        if not key or not raw:
+            raise SystemExit(f"--param wants key=value, got {item!r}")
+        low = raw.lower()
+        if low in ("true", "false"):
+            out[key] = low == "true"
+        else:
+            try:
+                out[key] = int(raw)
+            except ValueError:
+                try:
+                    out[key] = float(raw)
+                except ValueError:
+                    out[key] = raw
+    return out
+
+
 def cmd_agents(args: argparse.Namespace) -> int:
     for name, (_, description) in agents.REGISTRY.items():
         print(f"  {name:<14} {description}")
@@ -135,14 +156,17 @@ def cmd_play(args: argparse.Namespace) -> int:
     except (MameNotFound, RomNotFound) as exc:
         print(f"{exc}", file=sys.stderr)
         return 1
-    agents.make(args.agent)  # fail fast on a bad name
+    params = _parse_params(args.param)
+    agents.make(args.agent, **params)  # fail fast on a bad name or parameter
     run_dir = new_run_dir(f"play-{args.agent}")
+    if params:
+        print(f"params       {params}")
     print(f"run dir      {run_dir}\n")
     seeds = range(args.seed, args.seed + args.games)
 
     def one(seed: int):
         return play_game(cfg, args.agent, seed, run_dir / f"seed-{seed}",
-                         max_frames=args.max_frames, record_ram=not args.no_ram)
+                         max_frames=args.max_frames, record_ram=not args.no_ram, params=params)
 
     clean = True
     with ThreadPoolExecutor(max(1, args.workers)) as pool:
@@ -178,6 +202,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     play_p = sub.add_parser("play", help="play whole games with an agent")
     play_p.add_argument("--agent", default="random", choices=list(agents.REGISTRY))
+    play_p.add_argument("--param", action="append", default=[], metavar="KEY=VALUE",
+                        help="agent constructor parameter, e.g. target_speed=60; repeatable")
     play_p.add_argument("--games", type=int, default=1)
     play_p.add_argument("--seed", type=int, default=1, help="first seed; games use consecutive seeds")
     play_p.add_argument("--workers", type=int, default=1, help="games to run in parallel")

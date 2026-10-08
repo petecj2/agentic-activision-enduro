@@ -108,9 +108,9 @@ the badge an agent gets.
 **Detecting it** takes two signals that don't share a failure:
 - **RAM:** the day byte reaching 5 in a race, with every earlier day ending on its clock
   and no tracker anomalies (`RaceView.trophy`, event `TROPHY`).
-- **The screen:** a snapshot taken in day 5, its quota-display panel matched against the
-  trophy icon, and kept in the run directory as the photograph. (Needs a snapshot
-  request in the bridge; not built yet.)
+- **The screen:** a snapshot one second into day 5 (`play` requests it; windowed MAME
+  only), kept in the run directory as the photograph. Matching its panel against the
+  trophy icon automatically is still to do; the first one was checked by eye.
 
 ### 2.3 Controls
 
@@ -197,8 +197,9 @@ not a result:
 | `$B1` | **Day clock**: steps down every 256 frames, 52 steps a day (12 values skipped after step 27); top bits advance per day | [ALE] **[step 3]** |
 | `$B0` | **Frame timer** under the clock. Frames left = (51 − step) × 256 + `$B0` + 1, exact | **[step 3]** |
 | `$9B`–`$A1` | **Car slots**, nearest first; bit 4 clear centre lane, else bit 0 right/left | [OCAtari] **[step 3]** |
-| `$BB` | **Scroll**: depth = slot + `$BB`/256 | [OCAtari] **[step 3]** |
-| `$B8` | Steps up each new day (`$18` `$1F` `$26` `$29` `$2C` `$2D` `$2E`): probably traffic speed | [step 3], unconfirmed |
+| `$BB` | **Scroll**: 0–120 in steps of 8, wrapping at 128; depth = slot + `$BB`/128 (step 4 corrected /256) | [OCAtari] **[step 3]** |
+| `$B8` | **Traffic speed** on the scale of `$96`: 24, 31, 38, 41, 44, 45, 46 on days 1–7; traffic approaches only when you're faster | **[step 4]** |
+| `$A2` | **Road curve**: `$00` straight, `$32` and `$CD` the two ways; drifts the car ~0.075 a frame | **[step 4]** |
 | `$AE` | **Player x**: signed offset from the road centre, left positive, about −26..+24; curves drift it | [OCAtari] **[step 2]** |
 | `$A2` | "Changes depending on turn": probably road curvature | [OCAtari] |
 | `$B4` | Player vertical offset | [OCAtari] |
@@ -521,7 +522,11 @@ Each step has a concrete definition of done, as in the sibling projects.
    bytes and 3,887 screen observations of occupied slots. Day-phase slot occupancy
    matched the cars drawn in 97% of snapshots.
 4. **Driver, clear weather:** `dodger` completes day 1 on most seeds. Collision geometry
-   (how close is a hit) and car speed per day measured, not assumed.
+   (how close is a hit) and car speed per day measured, not assumed. ✅ Done: 12/12 seeds
+   meet day 1 from target speed 70; contact geometry, closing rate and traffic speed
+   (`$B8`) are in `game/driving.py`. **First trophy:** seed 104 reached day 5 unassisted
+   in the player's-eye view, photographed by a new bridge snapshot request. One game, not
+   yet a rate (AGENT-LADDER §4.4).
 5. **Handling model:** step responses per phase. Hold a steer for N frames and record
    `player_x`, in day and in snow, at several speeds. The driver uses the measured
    response in snow, so it doesn't steer as if the road were dry.

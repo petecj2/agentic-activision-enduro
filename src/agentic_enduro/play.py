@@ -23,7 +23,7 @@ from typing import Any
 from . import agents
 from .agents.base import Control
 from .config import BridgeConfig
-from .game.race import Mode, RaceTracker
+from .game.race import Event, Mode, RaceTracker
 from .mame import protocol
 from .mame.bridge import BridgeServer
 from .mame.launcher import MameProcess
@@ -32,6 +32,10 @@ from .recording import Recorder
 
 #: Frames to keep recording after game over, so the record shows it settle.
 AFTER_GAME_OVER = 60
+
+#: Frames after the trophy appears to take the badge photograph: one second, so
+#: the frame is unambiguously day 5 with the trophy drawn.
+TROPHY_SNAP_DELAY = 60
 
 #: The perturbation's ranges, as validated in step 0.
 IDLE_FRAMES = (30, 150)
@@ -69,6 +73,7 @@ class GameResult:
     agent: str
     seed: int
     perturbation: dict[str, Any]
+    params: dict[str, Any] = field(default_factory=dict)
     frames: int = 0
     wall_s: float = 0.0
     ended: str = "unknown"          # game_over | max_frames | error
@@ -78,6 +83,8 @@ class GameResult:
     days: list[dict[str, Any]] = field(default_factory=list)
     event_counts: dict[str, int] = field(default_factory=dict)
     anomalies: list[str] = field(default_factory=list)
+    trophy_frame: int | None = None           # the badge: the frame day 5 began
+    trophy_snapshot_frame: int | None = None  # when the photograph was requested
 
 
 def play_session(server: BridgeServer, agent: agents.Agent, seed: int, recorder: Recorder,
@@ -93,6 +100,7 @@ def play_session(server: BridgeServer, agent: agents.Agent, seed: int, recorder:
     t0 = time.monotonic()
     race_frames = 0
     over_at: int | None = None
+    snap_at: int | None = None
     held: Control | None = None
     try:
         server.wait_for_hello(timeout=step_timeout)
@@ -100,7 +108,11 @@ def play_session(server: BridgeServer, agent: agents.Agent, seed: int, recorder:
             state = server.recv_state(timeout=step_timeout)
             n_events = len(tracker.events)
             tracker.update(state.frame, state.ram)
-            recorder.events(tracker.events[n_events:])
+            new = tracker.events[n_events:]
+            recorder.events(new)
+            if snap_at is None and any(e is Event.TROPHY for _, e, _ in new):
+                snap_at = i + TROPHY_SNAP_DELAY
+                result.trophy_frame = state.frame
             view = tracker.view
             assert view is not None
 
@@ -124,9 +136,12 @@ def play_session(server: BridgeServer, agent: agents.Agent, seed: int, recorder:
             if over_at is not None and i - over_at >= AFTER_GAME_OVER:
                 result.ended = "game_over"
                 break
-            if control != held or reset:
+            snap = i == snap_at
+            if snap:
+                result.trophy_snapshot_frame = state.frame
+            if control != held or reset or snap:
                 c = control or Control()
-                server.send(protocol.action(c.steer, c.pedal, reset=reset))
+                server.send(protocol.action(c.steer, c.pedal, reset=reset, snap=snap))
                 held = control
             else:
                 server.send(protocol.action())
@@ -153,9 +168,10 @@ def play_session(server: BridgeServer, agent: agents.Agent, seed: int, recorder:
 
 
 def play_game(cfg: BridgeConfig, agent_name: str, seed: int, game_dir: Path, *,
-              max_frames: int, record_ram: bool = True) -> GameResult:
+              max_frames: int, record_ram: bool = True,
+              params: dict[str, Any] | None = None) -> GameResult:
     """One game in its own MAME process."""
-    agent = agents.make(agent_name)
+    agent = agents.make(agent_name, **(params or {}))
     recorder = Recorder(game_dir, ram=record_ram)
     with BridgeServer(cfg.host, 0) as server:
         with MameProcess(replace(cfg, port=server.port), game_dir) as mame:
@@ -168,6 +184,7 @@ def play_game(cfg: BridgeConfig, agent_name: str, seed: int, game_dir: Path, *,
                 return result
             result = play_session(server, agent, seed, recorder,
                                   max_frames=max_frames, step_timeout=cfg.step_timeout)
+            result.params = params or {}
     recorder.close(asdict(result))
     return result
 
@@ -175,6 +192,8 @@ def play_game(cfg: BridgeConfig, agent_name: str, seed: int, game_dir: Path, *,
 def format_result(r: GameResult) -> str:
     lines = [f"{r.agent} seed={r.seed}: {r.ended} after {r.frames} frames ({r.wall_s}s); "
              f"day {r.day_reached} reached, {r.days_completed} completed"]
+    if r.trophy_frame is not None:
+        lines.append(f"  ROADBUSTER: the trophy went up at frame {r.trophy_frame}")
     if r.error:
         lines.append(f"  error: {r.error}")
     for d in r.days:

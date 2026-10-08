@@ -61,14 +61,15 @@ CAR_SLOTS = Address(0x9B, "car_slots",
                     "centre lane, else bit 0 picks right (1) or left (0); bits 5-7 not decoded",
                     Status.VERIFIED, "OCAtari, step 3 against 1,889 snapshots")
 SCROLL = Address(0xBB, "scroll",
-                 "how far between slots the traffic is: depth = slot + $BB/256; cars shift a "
-                 "slot when it wraps", Status.VERIFIED, "step 3")
-TRAFFIC_LEVEL = Address(0xB8, "traffic_level",
-                        "steps up at each new day ($18, $1F, $26, $29, $2C, $2D, $2E); "
-                        "probably traffic speed", Status.CANDIDATE, "step 3")
+                 "how far between slots the traffic is: 0..120 in steps of 8, wrapping at 128; "
+                 "depth = slot + $BB/128; cars shift a slot when it wraps", Status.VERIFIED, "step 3")
+TRAFFIC_SPEED = Address(0xB8, "traffic_speed",
+                        "traffic speed on the scale of $96: 24, 31, 38, 41, 44, 45, 46 on days "
+                        "1-7; traffic approaches only when speed exceeds it",
+                        Status.VERIFIED, "step 4: closing rate is zero exactly there")
 
 ALL = (QUOTA_LO, QUOTA_HI, DAY, GAME_STATE, SPEED, PLAYER_X, COLLISION, CLOCK, FRAME_TIMER,
-       CAR_SLOTS, SCROLL, TRAFFIC_LEVEL)
+       CAR_SLOTS, SCROLL, TRAFFIC_SPEED)
 
 
 def read(ram: bytes, address: Address) -> int:
