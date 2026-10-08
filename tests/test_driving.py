@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from agentic_enduro.agents.dodger import Dodger
+from agentic_enduro.agents.margin_dodger import MarginDodger as Dodger
 from agentic_enduro.game import driving
 from agentic_enduro.game import memory_map as mm
 from agentic_enduro.game.phases import Phase

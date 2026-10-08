@@ -96,8 +96,9 @@ The phase schedule, in seconds into each day (steps of 256 frames):
 | `idle` | ✅ built | — | nothing | Does the harness end a game cleanly on a missed quota? |
 | `full-throttle` | ✅ built | — | button held, no steering | How far does pure speed get? |
 | `random` | ✅ built | — | random steer and pedal, held 15 frames | The blind baseline |
-| `dodger` | ✅ built | fixed target speed | lane-picking by time margin; brakes when trapped | Is tactics alone enough for day 1? **Yes: 12/12** |
-| `paced-dodger` | planned | quota pace, one posture all day | `dodger` | Does "only as fast as it takes" pay? |
+| `margin-dodger` | ✅ built | fixed target speed | lane by time margin to the nearest car per lane | Is tactics alone enough for day 1? **Yes: 12/12** |
+| `dodger` | ✅ built | fixed target speed | **lookahead:** rolls 9 plans forward 1.5 s, keeps the best | Does seeing traps form avoid them? **Trial: 2/3 trophies** |
+| `paced-dodger` | ✅ built | quota pace; cruise once met | `dodger` | Does "only as fast as it takes" pay? **Trial: 3/3 trophies** |
 | **`phase-strategist`** | planned | a posture per phase, plus pacing | `dodger` + handling and visibility | **The control: does it earn the badge?** |
 | `phase-strategist-ram` | planned | same | same, seeing through fog | What is seeing through the fog worth? |
 | `jev-strategist` | later | Jev picks the posture | same | Does a model beat the code control? |
@@ -211,6 +212,53 @@ at least 135 come back past after ~17 crashes.
 
 ## 5. The planned rungs, towards the badge
 
+### 4.5 `dodger` (lookahead) and `paced-dodger`: trap avoidance and pace
+
+**`dodger`** now plans instead of reacting (`game/lookahead.py`, `agents/dodger.py`).
+Every other frame it tries nine plans, three lanes times three pedal policies (go, hold
+speed, drop back below traffic speed), and rolls each forward 90 frames with the
+measured models: steering rate, accelerating (+0.25 a frame below speed 40, +0.12 above
+50) and braking (−0.8 a frame) rates, and the closing rate for every visible car. A
+plan that crashes loses to any that doesn't; among clean plans the score is cars passed,
+ground gained on the traffic, **room** (open road ahead in the lane the plan ends in),
+and end speed, less a small cost for changing lane. The first version is kept as
+`margin-dodger`.
+
+**`paced-dodger`** sets that driver's target speed from the quota and the clock: fast
+(90) while behind a straight-line schedule that finishes 1,500 frames before daybreak,
+steady (75) while ahead, and **traffic speed once the quota is met**, because nothing
+can be lost after that.
+
+**Getting there took three fixes, each found by replaying a stuck game through the
+planner and printing every plan's outcome:**
+
+1. **Stuck behind a car.** Scored on passes and end speed alone, a lane change rarely
+   paid within 1.5 s, so it sat behind slow traffic. Fix: score ground gained.
+2. **Stalemate at traffic speed.** Boxed in (a car ahead, another alongside, all at
+   traffic speed), every accelerating plan crashed and holding was clean, so it held,
+   for a whole day. All traffic moves at one speed, so the pack never reshuffles on its
+   own; the way out is to drop back until the car alongside is ahead, then cross behind
+   it. Fix: let the brake plan drop *below* traffic speed (Larry Miller's "let them
+   disappear back into the distance"), and score **room**, which is what makes reaching
+   the open lane worth it.
+3. **A stall rule that caused stalls.** A rule forcing a drop back after a second without
+   progress counted the drop back itself as no progress and re-fired forever. Removed:
+   room does its job properly.
+
+**Trial, seeds 100–102, player's-eye view, no anomalies in any game:**
+
+| Agent | Seed 100 | Seed 101 | Seed 102 | Trophies | Crashes a day |
+|---|---|---|---|---|---|
+| `margin-dodger` | day 4 | day 3 | day 4 | 0/3 | 9–18 |
+| `dodger` (lookahead, target 80) | day 5 | day 4 (16 short) | **day 7** | 2/3 | 0–6 |
+| **`paced-dodger`** | day 5 | **day 7** | day 6 | **3/3** | 0–3 |
+
+Many days were met with *zero* cars passing back. The games now end on days 5–7, where
+traffic runs at 44–46 and the quota is still 300.
+
+**Three games each is a trial, not a rate.** The next step is the eval harness and ~100
+games per arm.
+
 ### 5.1 What `dodger` changes in the plan
 
 The badge is in reach of tactics plus pacing, not only of a full phase strategist. The
@@ -223,15 +271,11 @@ next steps, in the order the data suggests:
    Miller's "go around diagonally paired cars", now with numbers).
 3. **`paced-dodger`**, then **`phase-strategist`**, below.
 
-### 5.2 `paced-dodger`: "only as fast as it takes"
+### 5.2 `paced-dodger`: built (§4.5)
 
-Larry Miller's first tip, as arithmetic: target speed from the pace needed,
-`cars_left / frames_left`, against the pass rate the driver is achieving. Faster when
-behind, slower when comfortably ahead. One posture for the whole day.
-
-The measured quota rules sharpen it. **Front-load the day:** meeting the quota early is
-worth more than meeting it late, because after that nothing can be lost. **Use the cap:**
-at the start of a day, being passed costs nothing, so early aggression is cheap.
+Built as a straight-line schedule with two speeds and a cruise once the quota is met.
+Still to try: a pace estimate from the pass rate actually achieved, and using the cap
+(being passed costs nothing at the start of a day, so early aggression is cheap).
 
 ### 5.3 `phase-strategist`: the control
 
