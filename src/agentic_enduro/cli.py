@@ -7,11 +7,13 @@ argparse, so that bridge validation has no third-party dependency.
     enduro-agent handshake        # step 1: the real thing
     enduro-agent agents           # the policies that exist so far
     enduro-agent play             # whole games: Reset, then an agent drives
+    enduro-agent eval             # agents over many matched seeds: badge rate with intervals
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -27,7 +29,8 @@ from .mame.launcher import (
     build_argv,
     check_prerequisites,
 )
-from . import agents
+from . import agents, evaluate
+from pathlib import Path
 from .play import format_result, play_game
 from .runs import new_run_dir
 
@@ -177,6 +180,30 @@ def cmd_play(args: argparse.Namespace) -> int:
     return 0 if clean else 1
 
 
+def cmd_eval(args: argparse.Namespace) -> int:
+    """Badge rate and days completed for each arm, on the same seeds."""
+    cfg = BridgeConfig(window=False, speed=0)
+    try:
+        check_prerequisites(cfg)
+    except (MameNotFound, RomNotFound) as exc:
+        print(f"{exc}", file=sys.stderr)
+        return 1
+    arms = [evaluate.Arm.parse(spec) for spec in args.agent]
+    for arm in arms:
+        agents.make(arm.agent, **dict(arm.params))  # fail fast
+    out = Path(args.out) if args.out else new_run_dir("eval")
+    seeds = list(range(args.seed, args.seed + args.games))
+    print(f"eval dir     {out}")
+    print(f"arms         {', '.join(a.label for a in arms)}")
+    print(f"seeds        {seeds[0]}..{seeds[-1]} ({len(seeds)} each), {args.workers} workers\n")
+    results = evaluate.run(arms, seeds, out, workers=args.workers, max_frames=args.max_frames)
+    text, data = evaluate.report(results)
+    (out / "report.txt").write_text(text + "\n")
+    (out / "report.json").write_text(json.dumps(data, indent=2) + "\n")
+    print("\n" + text)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="enduro-agent", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -216,6 +243,17 @@ def build_parser() -> argparse.ArgumentParser:
     play_p.add_argument("--headless", action="store_true")
     play_p.add_argument("--no-ram", action="store_true", help="skip ram.bin (1.7 MB a day)")
     play_p.set_defaults(func=cmd_play)
+
+    eval_p = sub.add_parser("eval", help="compare agents over many matched seeds")
+    eval_p.add_argument("--agent", action="append", required=True, metavar="NAME[:K=V,...]",
+                        help="an arm, e.g. paced-dodger or dodger:target_speed=90; repeatable")
+    eval_p.add_argument("--games", type=int, default=100, help="seeds per arm")
+    eval_p.add_argument("--seed", type=int, default=1000, help="first seed; every arm gets the same")
+    eval_p.add_argument("--workers", type=int, default=12, help="games in parallel (processes)")
+    eval_p.add_argument("--max-frames", type=int, default=200_000,
+                        help="backstop: ~15 days; a game ends at its first missed quota")
+    eval_p.add_argument("--out", default=None, help="an eval directory to resume")
+    eval_p.set_defaults(func=cmd_eval)
     return parser
 
 
