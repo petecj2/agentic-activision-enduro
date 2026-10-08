@@ -3,3 +3,5 @@ runs/
 spike/*.bin
 __pycache__/
 cfg/
+.venv/
+.pytest_cache/

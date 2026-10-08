@@ -466,7 +466,11 @@ Each step has a concrete definition of done, as in the sibling projects.
    - Optional: the same inputs in ALE produce the same RAM as in MAME.
 1. **Port the bridge and the handshake.** Steering moves the player, the button changes
    speed, RAM change tallies prove emulation is running, and `mock-handshake` works with
-   no ROM.
+   no ROM. ✅ Done: `enduro-agent handshake` passes in block, pause and
+   realtime (1.9 s headless, unthrottled). Lockstep runs are identical across mechanisms
+   and window modes. Coast held `$96` exactly for 60 frames (sticky speed). Speed also fell
+   during acceleration and steering (collisions?), and `$AE` drifts back while a steer is
+   still held: both are for step 3.
 2. **The race state machine:** attract → racing → crash/recovery → quota met → day
    change → game over. Verified by watching the transitions happen in RAM across a
    whole game played by `full-throttle` and `idle`.

@@ -1,0 +1,150 @@
+"""Command line entry point.
+
+argparse, so that bridge validation has no third-party dependency.
+
+    enduro-agent doctor           # is MAME here, is the cartridge here and the right dump
+    enduro-agent mock-handshake   # step 1 with no emulator: validate the Python half
+    enduro-agent handshake        # step 1: the real thing
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .config import BRIDGE_LUA, MECHANISMS, ROM_MD5, ROM_PATH, BridgeConfig, find_mame, rom_md5
+from .mame import mock
+from .mame.bridge import BridgeServer
+from .mame.handshake import format_report, run_scripted_session
+from .mame.launcher import (
+    INSTALL_HINT,
+    MameNotFound,
+    MameProcess,
+    RomNotFound,
+    build_argv,
+    check_prerequisites,
+)
+from .runs import new_run_dir
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    """Report on everything the bridge needs before it is worth starting."""
+    cfg = BridgeConfig()
+    ok = True
+    print("agentic-enduro doctor\n")
+
+    mame = find_mame()
+    print(f"  MAME          {mame or 'NOT FOUND'}")
+    ok &= mame is not None
+
+    if ROM_PATH.is_file():
+        digest = rom_md5(ROM_PATH)
+        verdict = "verified dump" if digest == ROM_MD5 else f"UNKNOWN DUMP (expected {ROM_MD5})"
+        print(f"  ROM           {ROM_PATH} ({ROM_PATH.stat().st_size:,} bytes)")
+        print(f"  ROM MD5       {digest}  {verdict}")
+    else:
+        ok = False
+        print(f"  ROM           NOT FOUND at {ROM_PATH}")
+
+    print(f"  bridge.lua    {BRIDGE_LUA}{'' if BRIDGE_LUA.is_file() else '  MISSING'}")
+    ok &= BRIDGE_LUA.is_file()
+    print(f"  python        {sys.version.split()[0]}")
+    print(f"  bridge        {cfg.host}:{cfg.port}  mechanism={cfg.mechanism}")
+
+    if mame is None:
+        print("\n" + INSTALL_HINT)
+    if not ROM_PATH.is_file():
+        print("\nEnduro is copyrighted and is not distributed with this project.\n"
+              f"Place your own 4 KB cartridge image at {ROM_PATH}.")
+    print("\nready" if ok else "\nnot ready: see above")
+    return 0 if ok else 1
+
+
+def cmd_mock_handshake(args: argparse.Namespace) -> int:
+    """Step 1 without an emulator: the same driver against a fake client."""
+    cfg = BridgeConfig(port=args.port)
+    with BridgeServer(cfg.host, cfg.port) as server:
+        mock.spawn(cfg.host, server.port)
+        server.accept(timeout=10.0)
+        report = run_scripted_session(server, step_timeout=10.0)
+    print(format_report(report))
+    print("\n(mock run: proves the Python half only - no MAME, no real RAM)")
+    return 0 if report.verdict()[0] else 1
+
+
+def cmd_handshake(args: argparse.Namespace) -> int:
+    """Step 1 for real: start MAME, press Reset, drive, report what moved."""
+    cfg = BridgeConfig(
+        port=args.port,
+        mechanism=args.mechanism,
+        speed=args.speed,
+        sound=args.sound,
+        window=not args.headless,
+    )
+    try:
+        warnings = check_prerequisites(cfg)
+    except (MameNotFound, RomNotFound) as exc:
+        print(f"{exc}", file=sys.stderr)
+        return 1
+    for w in warnings:
+        print(f"WARNING: {w}")
+
+    run_dir = new_run_dir("handshake")
+    print(f"run dir      {run_dir}")
+
+    # The server must be listening before MAME starts: bridge.lua connects out.
+    with BridgeServer(cfg.host, cfg.port) as server:
+        cfg.port = server.port
+        mame = MameProcess(cfg, run_dir)
+        print(f"launching    {' '.join(build_argv(cfg, run_dir))}\n")
+        with mame:
+            try:
+                server.accept(timeout=cfg.connect_timeout)
+            except Exception as exc:
+                print(f"bridge never connected: {exc}\n", file=sys.stderr)
+                print(f"MAME exit code: {mame.poll()}", file=sys.stderr)
+                print(f"MAME log tail ({mame.log_path}):\n{mame.tail_log()}", file=sys.stderr)
+                return 1
+            report = run_scripted_session(server, step_timeout=cfg.step_timeout)
+
+    print(format_report(report))
+    passed = report.verdict()[0]
+    if not passed:
+        print(f"\nMAME log tail ({mame.log_path}):\n{mame.tail_log()}")
+    return 0 if passed else 1
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="enduro-agent", description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("doctor", help="check MAME, the cartridge and the bridge").set_defaults(
+        func=cmd_doctor)
+
+    mock_p = sub.add_parser("mock-handshake", help="step 1 against a fake client (no MAME)")
+    mock_p.add_argument("--port", type=int, default=0, help="0 picks a free port")
+    mock_p.set_defaults(func=cmd_mock_handshake)
+
+    real_p = sub.add_parser("handshake", help="step 1: validate the bridge against MAME")
+    real_p.add_argument("--port", type=int, default=0, help="0 picks a free port")
+    real_p.add_argument("--mechanism", default="block", choices=list(MECHANISMS))
+    real_p.add_argument("--speed", type=float, default=1.0,
+                        help="multiple of realtime; 0 is unthrottled (lockstep only)")
+    real_p.add_argument("--sound", action="store_true", help="enable sound (off by default)")
+    real_p.add_argument("--headless", action="store_true", help="hide the window")
+    real_p.set_defaults(func=cmd_handshake)
+    return parser
+
+
+def main() -> int:
+    args = build_parser().parse_args()
+    try:
+        return args.func(args)
+    except KeyboardInterrupt:
+        print("\ninterrupted", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
