@@ -97,8 +97,8 @@ The phase schedule, in seconds into each day (steps of 256 frames):
 | `full-throttle` | ✅ built | — | button held, no steering | How far does pure speed get? |
 | `random` | ✅ built | — | random steer and pedal, held 15 frames | The blind baseline |
 | `margin-dodger` | ✅ built | fixed target speed | lane by time margin to the nearest car per lane | Is tactics alone enough for day 1? **Yes: 12/12** |
-| `dodger` | ✅ built | fixed target speed | **lookahead:** rolls 9 plans forward 1.5 s, keeps the best | Does seeing traps form avoid them? **Trial: 2/3 trophies** |
-| `paced-dodger` | ✅ built | quota pace; cruise once met | `dodger` | Does "only as fast as it takes" pay? **Trial: 3/3 trophies** |
+| `dodger` | ✅ built | fixed target speed | **lookahead:** rolls 9 plans forward 1.5 s, keeps the best | Does seeing traps form avoid them? **Badge rate 86% (78–91%)** |
+| `paced-dodger` | ✅ built | quota pace; cruise once met | `dodger` | Does "only as fast as it takes" pay? **Badge rate 94% (88–97%)** |
 | **`phase-strategist`** | planned | a posture per phase, plus pacing | `dodger` + handling and visibility | **The control: does it earn the badge?** |
 | `phase-strategist-ram` | planned | same | same, seeing through fog | What is seeing through the fog worth? |
 | `jev-strategist` | later | Jev picks the posture | same | Does a model beat the code control? |
@@ -256,8 +256,47 @@ planner and printing every plan's outcome:**
 Many days were met with *zero* cars passing back. The games now end on days 5–7, where
 traffic runs at 44–46 and the quota is still 300.
 
-**Three games each is a trial, not a rate.** The next step is the eval harness and ~100
-games per arm.
+**Three games each is a trial, not a rate.** The eval below is the rate.
+
+### 4.6 The first eval: 100 matched seeds each
+
+`enduro-agent eval`, seeds **1000–1099** (fresh: the agents were tuned on 100–102),
+player's-eye view, lockstep, 300 games in 38 minutes on 12 workers. Zero anomalies and
+zero errors in all 300. Report: `runs/2026-10-08-eval-dodgers/report.txt`.
+
+| Agent | Badge rate (95% CI) | Days completed, mean (95% CI) | Crashes a day |
+|---|---|---|---|
+| `margin-dodger` | 1% (0–5%) | 2.30 (2.16–2.44) | 12.8 |
+| `dodger` (lookahead) | **86% (78–91%)** | 5.33 (5.10–5.57) | 2.5 |
+| `paced-dodger` | **94% (88–97%)** | 5.47 (5.26–5.68) | 1.5 |
+
+The day each game was lost:
+
+| Agent | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|
+| `margin-dodger` | 13 | 45 | 41 | 1 | | | | |
+| `dodger` | | 2 | 12 | 9 | 7 | **68** | 2 | |
+| `paced-dodger` | | | 6 | 14 | 18 | **53** | 7 | 2 |
+
+Paired on the same seeds:
+
+- **Lookahead vs margin rule:** +85 points of badge rate (+78 to +91). On no seed did
+  `margin-dodger` earn the badge and `dodger` not. Trap avoidance is the whole story
+  of step 4 to here.
+- **Pacing vs fixed speed:** +8 points (−1 to +17), **not yet significant**. Pacing won on
+  14 seeds and lost on 6 (an exact sign test gives p ≈ 0.12). Crashes fell from 2.5 to
+  1.5 a day. Days completed: +0.14 (−0.17 to +0.47).
+
+**What it says:**
+
+- **The badge is reached by tactics plus a lookahead, with pacing a likely but unproven
+  improvement.** The plan expected a phase strategist to be needed; it wasn't, for the
+  badge.
+- **Day 7 is the wall.** Traffic speed on days 5–7 is 44, 45 and 46, and most games end
+  on day 7. That is now where the interesting work is, along with the 6% of games
+  `paced-dodger` still loses on days 4–5.
+- **To separate pacing from fixed speed** at this effect size needs roughly 300+ seeds a
+  side, or a bigger effect.
 
 ### 5.1 What `dodger` changes in the plan
 

@@ -532,7 +532,12 @@ Each step has a concrete definition of done, as in the sibling projects.
    response in snow, so it doesn't steer as if the road were dry.
 6. **The recorder and the eval harness:** per-frame inputs, per-decision records with the
    active posture, per-phase summaries, failure attribution, badge rate with intervals,
-   phase drills from saved states.
+   phase drills from saved states. ✅ Partly: `enduro-agent eval` (matched seeds, badge
+   rate with Wilson intervals, paired comparisons, resume). Not yet: per-phase summaries,
+   failure attribution, phase drills. **First eval, 100 fresh seeds each, player's-eye
+   view: `paced-dodger` 94% (88–97%), `dodger` 86% (78–91%), `margin-dodger` 1%.**
+   The badge milestone's bar (step 7) is met by `paced-dodger`, without a phase
+   strategist; see AGENT-LADDER §4.6.
 7. **`paced-dodger`, then `phase-strategist`:** the posture table, pacing and banking.
    Tune snow and fog with drills, confirm with whole games.
    **Definition of done for the project's first milestone: `phase-strategist` earns the
