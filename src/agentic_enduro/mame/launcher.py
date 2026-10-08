@@ -75,6 +75,8 @@ def build_argv(cfg: BridgeConfig, run_dir: Path) -> list[str]:
     argv += ["-window", "-nomaximize"] if cfg.window else ["-video", "none", "-seconds_to_run", "100000"]
     if not cfg.sound:
         argv += ["-sound", "none"]
+    if cfg.avi:
+        argv += ["-aviwrite", cfg.avi]
     return argv
 
 

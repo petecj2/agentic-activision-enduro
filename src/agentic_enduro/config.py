@@ -84,6 +84,9 @@ class BridgeConfig:
     #: Multiple of realtime. 0 or less means unthrottled, which is only
     #: meaningful in lockstep.
     speed: float = 1.0
+    #: Record the game to this AVI file name (MAME's -aviwrite), written into
+    #: the run's snapshot directory. Emulated frames and audio, at any speed.
+    avi: str | None = None
 
     def __post_init__(self) -> None:
         if self.mame_bin is None:

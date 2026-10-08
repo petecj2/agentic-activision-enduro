@@ -152,7 +152,7 @@ def cmd_agents(args: argparse.Namespace) -> int:
 def cmd_play(args: argparse.Namespace) -> int:
     """Whole games, one MAME per game, the seeds consecutive from --seed."""
     cfg = BridgeConfig(mechanism=args.mechanism, speed=args.speed, sound=args.sound,
-                       window=not args.headless)
+                       window=not args.headless, avi=args.avi)
     try:
         for w in check_prerequisites(cfg):
             print(f"WARNING: {w}")
@@ -242,6 +242,9 @@ def build_parser() -> argparse.ArgumentParser:
     play_p.add_argument("--sound", action="store_true")
     play_p.add_argument("--headless", action="store_true")
     play_p.add_argument("--no-ram", action="store_true", help="skip ram.bin (1.7 MB a day)")
+    play_p.add_argument("--avi", default=None, metavar="NAME",
+                        help="record video and audio to NAME.avi in the game's snap directory "
+                             "(large: convert with ffmpeg)")
     play_p.set_defaults(func=cmd_play)
 
     eval_p = sub.add_parser("eval", help="compare agents over many matched seeds")
