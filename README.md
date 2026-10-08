@@ -58,10 +58,13 @@ uv run enduro-agent play --agent paced-dodger --seed 1001 --speed 1 --sound
 # The eval: matched seeds, badge rate with intervals; resumable with --out
 uv run enduro-agent eval --agent dodger --agent paced-dodger --games 100 --seed 1000
 
-# Record a full game to video, then compress it
+# Record a full game to video, then compress it. MAME captures the 2600's raw 176x220
+# picture, whose pixels aren't square: scale to 4:3 as a TV showed it (crisp integer
+# upscale first, then resample to 960x720).
 uv run enduro-agent play --agent paced-dodger --seed 1001 --headless --speed 0 --sound --avi game.avi
-ffmpeg -i runs/<run>/seed-1001/snap/game.avi -vf scale=704:880:flags=neighbor \
-       -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac game.mp4
+ffmpeg -i runs/<run>/seed-1001/snap/game.avi \
+       -vf "scale=1056:1320:flags=neighbor,scale=960:720:flags=lanczos,setsar=1" \
+       -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac -movflags +faststart game.mp4
 
 uv run pytest                                  # 108 tests, no emulator needed
 ```
