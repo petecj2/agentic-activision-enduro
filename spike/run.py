@@ -31,7 +31,7 @@ def bcd(b: int) -> int:
 
 def run(schedule: list[tuple[int, int, str]], frames: int, *, tia: bool = False,
         snaps: list[int] | None = None, stop_gameover: int | None = None,
-        workdir: Path | None = None) -> Trace:
+        workdir: Path | None = None, pokes: list[tuple[int, int, int]] | None = None) -> Trace:
     work = Path(workdir or tempfile.mkdtemp(prefix="enduro-spike-"))
     work.mkdir(parents=True, exist_ok=True)
     sched = work / "schedule.txt"
@@ -43,6 +43,8 @@ def run(schedule: list[tuple[int, int, str]], frames: int, *, tia: bool = False,
         env["SPIKE_TIA"] = str(work / "tia.txt")
     if snaps:
         env["SPIKE_SNAPS"] = ",".join(map(str, snaps))
+    if pokes:
+        env["SPIKE_POKES"] = ",".join(f"{f}:{a:x}:{v:x}" for f, a, v in pokes)
     if stop_gameover is not None:
         env["SPIKE_STOP_GAMEOVER"] = str(stop_gameover)
     cmd = ["mame", "a2600", "-cart", str(ROM),

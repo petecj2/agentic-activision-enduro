@@ -38,13 +38,23 @@ GAME_STATE = Address(
     0xAF, "game_state", "$FF in attract and after game over; $01 just after Reset; $00 racing",
     Status.VERIFIED, "ALE, spike",
 )
-SPEED = Address(0x96, "speed", "player speed: rises with the button, falls with brake",
-                Status.CANDIDATE, "spike")
-PLAYER_X = Address(0xAE, "player_x", "lateral position or drift: left raises it, right lowers it",
-                   Status.CANDIDATE, "OCAtari, spike")
-CLOCK = Address(0xB1, "clock", "time left in the day; falls from $FF", Status.CANDIDATE, "ALE (commented out), spike")
+SPEED = Address(0x96, "speed",
+                "player speed: the button raises it, brake lowers it, coasting holds it; "
+                "a car crash drops it to 6 and holds it there ~2 s",
+                Status.VERIFIED, "spike, step 2 traces")
+PLAYER_X = Address(0xAE, "player_x",
+                   "signed lateral offset from the road centre, left positive, about -26..+24; "
+                   "the road's curve drifts it",
+                   Status.VERIFIED, "OCAtari, step 2 traces")
+COLLISION = Address(0xA3, "collision",
+                    "0 clear; bit 7 car crash, bit 6 roadside; bit 4 the side "
+                    "(roadside: 0 left, 1 right); low nibble a countdown",
+                    Status.VERIFIED, "step 2 traces")
+CLOCK = Address(0xB1, "clock", "falls through the day but does not reset at a new day "
+                "($FF at day 1's start, $BF at day 2's, $7F at day 2's end); meaning unknown", Status.CANDIDATE,
+                "ALE (commented out), step 2 traces")
 
-ALL = (QUOTA_LO, QUOTA_HI, DAY, GAME_STATE, SPEED, PLAYER_X, CLOCK)
+ALL = (QUOTA_LO, QUOTA_HI, DAY, GAME_STATE, SPEED, PLAYER_X, COLLISION, CLOCK)
 
 
 def read(ram: bytes, address: Address) -> int:
@@ -53,6 +63,10 @@ def read(ram: bytes, address: Address) -> int:
 
 def bcd(byte: int) -> int:
     return (byte >> 4) * 10 + (byte & 0x0F)
+
+
+def signed(byte: int) -> int:
+    return byte - 256 if byte > 127 else byte
 
 
 def cars_left(ram: bytes) -> int:

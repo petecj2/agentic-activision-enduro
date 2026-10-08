@@ -5,12 +5,15 @@ argparse, so that bridge validation has no third-party dependency.
     enduro-agent doctor           # is MAME here, is the cartridge here and the right dump
     enduro-agent mock-handshake   # step 1 with no emulator: validate the Python half
     enduro-agent handshake        # step 1: the real thing
+    enduro-agent agents           # the policies that exist so far
+    enduro-agent play             # whole games: Reset, then an agent drives
 """
 
 from __future__ import annotations
 
 import argparse
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 from .config import BRIDGE_LUA, MECHANISMS, ROM_MD5, ROM_PATH, BridgeConfig, find_mame, rom_md5
 from .mame import mock
@@ -24,6 +27,8 @@ from .mame.launcher import (
     build_argv,
     check_prerequisites,
 )
+from . import agents
+from .play import format_result, play_game
 from .runs import new_run_dir
 
 
@@ -114,6 +119,40 @@ def cmd_handshake(args: argparse.Namespace) -> int:
     return 0 if passed else 1
 
 
+def cmd_agents(args: argparse.Namespace) -> int:
+    for name, (_, description) in agents.REGISTRY.items():
+        print(f"  {name:<14} {description}")
+    return 0
+
+
+def cmd_play(args: argparse.Namespace) -> int:
+    """Whole games, one MAME per game, the seeds consecutive from --seed."""
+    cfg = BridgeConfig(mechanism=args.mechanism, speed=args.speed, sound=args.sound,
+                       window=not args.headless)
+    try:
+        for w in check_prerequisites(cfg):
+            print(f"WARNING: {w}")
+    except (MameNotFound, RomNotFound) as exc:
+        print(f"{exc}", file=sys.stderr)
+        return 1
+    agents.make(args.agent)  # fail fast on a bad name
+    run_dir = new_run_dir(f"play-{args.agent}")
+    print(f"run dir      {run_dir}\n")
+    seeds = range(args.seed, args.seed + args.games)
+
+    def one(seed: int):
+        return play_game(cfg, args.agent, seed, run_dir / f"seed-{seed}",
+                         max_frames=args.max_frames, record_ram=not args.no_ram)
+
+    clean = True
+    with ThreadPoolExecutor(max(1, args.workers)) as pool:
+        for result in pool.map(one, seeds):
+            print(format_result(result) + "\n")
+            clean &= result.ended == "game_over" and not result.anomalies
+    print("all games ended cleanly with no anomalies" if clean else "SOME GAMES DID NOT END CLEANLY")
+    return 0 if clean else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="enduro-agent", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -134,6 +173,23 @@ def build_parser() -> argparse.ArgumentParser:
     real_p.add_argument("--sound", action="store_true", help="enable sound (off by default)")
     real_p.add_argument("--headless", action="store_true", help="hide the window")
     real_p.set_defaults(func=cmd_handshake)
+
+    sub.add_parser("agents", help="list the policies").set_defaults(func=cmd_agents)
+
+    play_p = sub.add_parser("play", help="play whole games with an agent")
+    play_p.add_argument("--agent", default="random", choices=list(agents.REGISTRY))
+    play_p.add_argument("--games", type=int, default=1)
+    play_p.add_argument("--seed", type=int, default=1, help="first seed; games use consecutive seeds")
+    play_p.add_argument("--workers", type=int, default=1, help="games to run in parallel")
+    play_p.add_argument("--max-frames", type=int, default=200_000,
+                        help="backstop only; a game ends at game over (a day is 13,312 frames)")
+    play_p.add_argument("--mechanism", default="block", choices=list(MECHANISMS))
+    play_p.add_argument("--speed", type=float, default=1.0,
+                        help="multiple of realtime; 0 is unthrottled (lockstep only)")
+    play_p.add_argument("--sound", action="store_true")
+    play_p.add_argument("--headless", action="store_true")
+    play_p.add_argument("--no-ram", action="store_true", help="skip ram.bin (1.7 MB a day)")
+    play_p.set_defaults(func=cmd_play)
     return parser
 
 

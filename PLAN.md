@@ -52,17 +52,20 @@ Designed by Larry Miller, published by Activision in 1983, in 4 KB of 6502 assem
 
 - **One player, left joystick.** The difficulty and game-select switches **are not
   used**. **To start, press Game Reset.** **[manual]** The ALE starts the game with a
-  single FIRE instead. **[ALE]** In MAME, **Reset starts the race and FIRE does not.** **[spike]**
+  single FIRE instead. **[ALE]** Both are needed: **Reset arms the race (`$AF` = `$01`), and the button
+  starts it one frame later, once Reset is released.** Without the button it never starts. **[step 2]**
 - **Daily quota.** The number of cars to pass is shown in the lower right of the
   instrument panel at the start of each day: **200 on the first day, 300 on every day
   after**. It counts down by one for each car you pass. **[manual]** The ALE's reward
   code assumes the same 200/300 split. **[ALE]** One FAQ claims 400 on day 3. **[FAQ]**
   The manual wins until the emulator says otherwise.
 - **Being passed counts against you.** After a collision, "around five cars will pass
-  you". **[FAQ]** The quota was seen going back up (180 → 181) under full throttle, so
-  being passed adds a car back. **[spike]** Step 3 still confirms it per event.
+  you". **[FAQ]** Being passed adds a car back, **but the quota is capped at the day's
+  starting number**, so being passed at the cap costs nothing and leaves no trace. **[step 2]**
 - **Meeting the quota** shows green flags. You keep driving; extra miles add to the
   odometer, and you move on to the next day **when the present day ends**. **[manual]**
+  Confirmed: the quota latches at 0, and **every day lasts exactly 13,312 frames** (3 min
+  42 s) whether or not it was met. Day 2's quota is 300. **[step 2]**
 - **The only way to lose:** fail to pass the required cars **by daybreak**, and the game
   ends. **[manual]** Collisions cost time and position, not lives. **[manual, inferred]**
 - **Score:** the odometer (miles) and the day indicator together are the result.
@@ -171,10 +174,11 @@ not a result:
 | `$AB`, `$AC` | **Cars left to pass**, as BCD: `$AC` hundreds, `$AB` tens and units | [ALE] **[spike]** |
 | `$AD` | **Day** (the ALE calls it level); 0 before the race starts | [ALE] [OCAtari] **[spike]** |
 | `$AF` | **Game over** when it reads `$FF`, but it is **also `$FF` in attract mode**; `$01` just after Reset, `$00` while racing | [ALE] **[spike]** |
-| `$96` | **Speed** candidate: rises with the button, falls with back, holds when released | **[spike]**, unconfirmed |
-| `$B1` | **Time left**: in the ALE source, commented out | [ALE] |
+| `$96` | **Speed**: rises with the button, falls with brake, holds when released; 6 is the slowest a running car goes; a car crash drops it to 6 for ~2 s | **[step 2]** |
+| `$A3` | **Collision**: 0 clear; bit 7 car crash, bit 6 roadside; bit 4 the side; low nibble a countdown | **[step 2]** |
+| `$B1` | **Time left**: in the ALE source, commented out. Falls through a day but doesn't reset at a new one (`$FF`, `$BF`, `$7F`) | [ALE] [step 2] |
 | `$9B`–`$A1` | Seven **car slots**, in order of distance; bit flags carry presence and something else | [OCAtari] |
-| `$AE` | Horizontal **drift / steering offset**; bit 7 is the direction | [OCAtari] |
+| `$AE` | **Player x**: signed offset from the road centre, left positive, about −26..+24; curves drift it | [OCAtari] **[step 2]** |
 | `$A2` | "Changes depending on turn": probably road curvature | [OCAtari] |
 | `$B4` | Player vertical offset | [OCAtari] |
 | `$BB` | Perspective / scroll; bits 3–4 used for scaling | [OCAtari] |
@@ -473,7 +477,10 @@ Each step has a concrete definition of done, as in the sibling projects.
    still held: both are for step 3.
 2. **The race state machine:** attract → racing → crash/recovery → quota met → day
    change → game over. Verified by watching the transitions happen in RAM across a
-   whole game played by `full-throttle` and `idle`.
+   whole game played by `full-throttle` and `idle`. ✅ Done: `game/race.py`, and
+   `enduro-agent play` with `idle`, `full-throttle` and `random`. 38 whole games ended
+   cleanly with zero anomalies. The quota-met and day-change transitions were seen only in
+   a game whose quota was poked to 3, because no policy yet passes 200 cars.
 3. **RAM map, by probe:**
    - Confirm the quota, day and game-over bytes; find **speed** (hold the button, then
      brake), **player x** (hold left, then right), and the **crash flag**.

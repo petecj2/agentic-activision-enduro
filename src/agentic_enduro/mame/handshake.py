@@ -8,7 +8,8 @@ Definition of done for step 1 (PLAN §7):
   1. bridge.lua connects and its hello reports every input bound.
   2. State packets arrive every frame, each with 128 bytes of RAM.
   3. RAM change tallies prove emulation is running.
-  4. Game Reset starts a race: day 1, 200 cars to pass.
+  4. Game Reset then the button starts a race: day 1, 200 cars to pass. (Step 2
+     found the button is what starts it; the accelerate segment presses it.)
   5. The button raises speed and brake lowers it.
   6. Steering moves the player: left raises PLAYER_X, right lowers it.
 
@@ -47,8 +48,8 @@ class Segment:
     effect: Effect = Effect.NONE
 
 
-#: The scripted session. Frame counts come from the step 0 spike: a race is
-#: running about 60 frames after Reset, and steering shows in one frame.
+#: The scripted session. Reset arms the race and the accelerate segment's
+#: button starts it; steering shows in one frame.
 SCRIPT: tuple[Segment, ...] = (
     Segment("idle", 60),
     Segment("reset", 60, reset=True),
@@ -142,7 +143,7 @@ class HandshakeReport:
         if self.hello is not None and self.hello.missing_inputs:
             problems.append("unbound inputs: " + ", ".join(sorted(self.hello.missing_inputs)))
         if not self.race_started:
-            problems.append("Game Reset never started a race (day 1, 200 cars to pass)")
+            problems.append("Reset then the button never started a race (day 1, 200 cars to pass)")
         for r in self.segments:
             if r.passed is False:
                 problems.append(

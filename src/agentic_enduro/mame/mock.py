@@ -1,7 +1,8 @@
 """A stand-in for bridge.lua, so the Python half can be validated with no ROM.
 
 Speaks the exact wire protocol bridge.lua speaks and fakes just enough Enduro to
-make the handshake meaningful: a race that starts on Game Reset, a sticky speed
+make the handshake meaningful: a race armed by Game Reset and started by the
+button, as on the real cartridge, a sticky speed
 moved by the pedal, and a lateral position moved by the steer, all at the RAM
 addresses memory_map.py names.
 
@@ -25,8 +26,8 @@ PROTOCOL = 1
 #: Matches bridge.lua.
 PULSE_FRAMES = 6
 
-#: Frames from Reset to a running race, roughly what the spike measured.
-START_DELAY = 60
+#: The real game starts the race one frame after the button, Reset released.
+START_DELAY = 1
 
 
 def _bcd(n: int) -> int:
@@ -59,9 +60,12 @@ class FakeEnduro:
         self.frame += 1
         # Something always changes, as on the real machine: a frame counter.
         self.ram[0] = self.frame & 0xFF
-        if self.frame < self.reset_until and self.race_at is None:
-            self.race_at = self.frame + START_DELAY
+        armed = self._get(mm.GAME_STATE) == 0x01
+        if self.frame < self.reset_until and self._get(mm.GAME_STATE) == 0xFF:
             self._set(mm.GAME_STATE, 0x01)
+        elif armed and self.frame >= self.reset_until and self.pedal == "ACCEL" \
+                and self.race_at is None:
+            self.race_at = self.frame + START_DELAY
         if self.race_at is None or self.frame < self.race_at:
             return
         if self.frame == self.race_at:
@@ -69,11 +73,12 @@ class FakeEnduro:
             self._set(mm.DAY, 1)
             self._set(mm.QUOTA_HI, _bcd(2))
             self._set(mm.QUOTA_LO, _bcd(0))
+            self._set(mm.SPEED, 6)  # the slowest a running car goes
         speed = self._get(mm.SPEED)
         if self.pedal == "ACCEL" and self.frame % 4 == 0:
             speed = min(speed + 1, 0x7F)
         elif self.pedal == "BRAKE":
-            speed = max(speed - 2, 0)
+            speed = max(speed - 2, 6)
         self._set(mm.SPEED, speed)
         x = self._get(mm.PLAYER_X)
         if self.steer == "LEFT" and self.frame % 2 == 0:

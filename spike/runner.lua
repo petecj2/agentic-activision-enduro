@@ -8,6 +8,9 @@
 --   SPIKE_TIA       optional output: "frame addr value" per TIA audio write
 --   SPIKE_SNAPS     optional: comma-separated frames to snapshot
 --   SPIKE_STOP_GAMEOVER  optional: stop this many frames after $AF reads $FF
+--   SPIKE_POKES     optional: "frame:addr:value,..." (hex addr/value) RAM writes,
+--                   applied before that frame runs. For probing only: a poked
+--                   run is not a game.
 --
 -- Lua does I/O only. Every interpretation happens in Python (spike/*.py).
 
@@ -50,6 +53,11 @@ for f in (os.getenv("SPIKE_SNAPS") or ""):gmatch("%d+") do snaps[tonumber(f)] = 
 
 local frame = 0
 
+local pokes = {}
+for f, a, v in (os.getenv("SPIKE_POKES") or ""):gmatch("(%d+):(%x+):(%x+)") do
+  pokes[#pokes + 1] = { tonumber(f), tonumber(a, 16), tonumber(v, 16) }
+end
+
 -- TIA audio registers AUDC0/1 AUDF0/1 AUDV0/1 sit at $15-$1A and are mirrored
 -- wherever A12=0 and A7=0, so tap the whole low 4K and filter.
 local tia_out, tap
@@ -78,6 +86,9 @@ end
 local gameover_at, raced
 while frame < frames do
   apply(frame)
+  for _, pk in ipairs(pokes) do
+    if pk[1] == frame then mem:write_u8(pk[2], pk[3]) end
+  end
   emu.wait_next_frame()
   local bytes = {}
   for a = 0x80, 0xFF do bytes[#bytes + 1] = string.char(mem:read_u8(a)) end

@@ -12,7 +12,7 @@ Tooling: `runner.lua` plays a schedule of inputs and logs `$80`–`$FF` every fr
 | Criterion | Result | Experiment |
 |---|---|---|
 | `a2600` boots Enduro | **Yes.** `mame a2600 -cart roms/enduro.bin` | `discover.lua` |
-| Start a race | **Game Reset works; FIRE does not** (from power-on, in MAME). Reset at frame 60 → `$AD`=1, quota 200 by frame 121 | `exp_start.py` |
+| Start a race | **Corrected in step 2:** Reset arms the race and **the button starts it** one frame later, once Reset is released. FIRE alone does nothing from power-on; Reset alone waits forever. (The original run here held the button from frame 120, which is what started it.) | `exp_start.py` |
 | Lua reads `$80`–`$FF` | **Yes**, `maincpu` `program` space, `read_u8` | all |
 | `$AD` day | **Confirmed**: 0 in attract, 1 from race start | `exp_start.py` |
 | `$AB`/`$AC` quota | **Confirmed, with the byte order fixed:** quota = BCD(`$AC`)×100 + BCD(`$AB`). Starts at 200 | `exp_fullday.py` |
