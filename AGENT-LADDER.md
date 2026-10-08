@@ -1,0 +1,263 @@
+# The agent ladder
+
+The policies in this project, from an agent that presses nothing to the ones meant to
+earn the badge. Each rung is a deliberate comparison with the one below it. The plan
+behind them is [PLAN.md](PLAN.md) (§5.4 is the first sketch of this ladder); the facts
+they stand on are in `src/agentic_enduro/game/`.
+
+**The badge: reach day 5.** The game puts its trophy up on the first frame of day 5,
+after four quotas: **1,100 cars** (200 + 3 × 300) in **53,248 frames** (14 min 47 s)
+of racing. Days end on a fixed clock, so the only way to fail is to reach the end of a
+day with cars still to pass. See PLAN §2.2 for why it is day 5 begun, not completed.
+
+---
+
+## 1. What an agent is
+
+```python
+class Agent(Protocol):
+    name: str
+    def reset(self, seed: int) -> None: ...         # once per game
+    def act(self, view: RaceView) -> Control: ...   # every racing frame, 60 Hz
+```
+
+`Control` is a held **steer** (left, right, none) and a held **pedal** (accelerate,
+brake, coast). Speed is sticky: coasting holds the current speed, so the pedal is a
+rate, not a position. The nine combinations are the ALE's action set.
+
+What an agent does **not** do: start the race. The harness (`play.py`) waits a seeded
+number of frames, pulses Game Reset, waits a seeded number more, presses the button
+(the button, not Reset, is what starts a race), and overrides the agent's steer for a
+seeded opening of 0–29 frames. That perturbation is why 30 seeds give 30 distinct games.
+
+`RaceView` is one decoded frame:
+
+| Field | Meaning | Source |
+|---|---|---|
+| `mode` | attract, starting, racing, game over | `$AF` plus history |
+| `day`, `cars_left` | day number; cars still to pass today | `$AD`; BCD `$AC` `$AB` |
+| `speed` | 6 (slowest moving) to about 89 | `$96` |
+| `player_x` | signed offset from the road centre, left positive, about −26..+24 | `$AE` |
+| `collision` | none, car, roadside | `$A3` |
+| `phase`, `frames_left` | day, snow, dusk, night, fog, dawn; frames until daybreak | `$B1` `$B0` |
+| `quota_met`, `trophy` | derived | |
+| `ram` | all 128 bytes, for what isn't decoded yet | |
+
+Traffic isn't a field yet: an agent calls `traffic.cars(view.ram)` for every car RAM
+holds, and `traffic.visible(cars, view.phase)` for the player's-eye view (§5).
+
+---
+
+## 2. What is known, and what isn't
+
+Every agent above `random` depends on facts about the game. Pac-Man refused to launch an
+agent whose facts weren't verified; that gating (`AVAILABLE` / `BLOCKED_BY`) hasn't been
+ported yet and should come with `dodger`.
+
+| Capability | Status | Where |
+|---|---|---|
+| `quota` | ✅ cars left, day, game over; quota capped at the day's start and latched at 0 when met | step 2, `race.py` |
+| `player` | ✅ speed, signed lateral position, collision state | step 2, `memory_map.py` |
+| `clock` | ✅ frames left in the day, exact; the phase schedule, fixed and identical every day | step 3, `phases.py` |
+| `traffic` | ✅ seven depth slots to continuous depth and lane (left, centre, right) | step 3, `traffic.py` |
+| `visibility` | ✅ fog hides depth ≥ 4.0; nothing else hides a car's position | step 3, `traffic.py` |
+| `trophy` | ✅ day ≥ 5 (RAM); the snapshot check is still to build | step 3, `race.py` |
+| `contact` | ❌ which `player_x` touches which lane at which depth; how close is a hit | step 4 |
+| `closing` | ❌ how fast cars approach: depth per frame against speed, per day | step 4 |
+| `handling` | ❌ steering response per phase, especially snow | step 5 |
+
+The facts that shape strategy most:
+
+- **A car crash costs about 2.3 s.** Speed drops to 6 and the button does nothing for
+  125–150 frames; then speed has to build again. Meanwhile cars you passed come back
+  past you. Under `full-throttle`, **26% of the day is spent at speed 6**.
+- **The roadside costs about a quarter of your speed and no lockout.** The manual's
+  "always steer into the roadside" is right, by a wide margin.
+- **Being passed while the quota is at its cap costs nothing.** The counter can't rise
+  above the day's starting number. Early in a day, before you have pulled ahead, a
+  crash costs only time.
+- **Once a quota is met, nothing can be lost that day.** The counter latches at 0 until
+  daybreak. Every car passed after that is wasted effort: there is no carry-over.
+- **The day is a fixed 13,312 frames**, so pace is arithmetic: day 1 needs a net car every
+  67 frames (1.1 s), days 2–4 one every 44 frames (0.74 s), on average, before losses.
+
+The phase schedule, in seconds into each day (steps of 256 frames):
+
+| Day | Snow | Dusk | Night | **Fog** | Night | Dawn |
+|---|---|---|---|---|---|---|
+| 0–51 | 51–85 | 85–119 | 119–154 | **154–188** | 188–205 | 205–222 |
+
+---
+
+## 3. The ladder
+
+| Rung | Status | Strategy | Driving | Question it answers |
+|---|---|---|---|---|
+| `idle` | ✅ built | — | nothing | Does the harness end a game cleanly on a missed quota? |
+| `full-throttle` | ✅ built | — | button held, no steering | How far does pure speed get? |
+| `random` | ✅ built | — | random steer and pedal, held 15 frames | The blind baseline |
+| `dodger` | next (step 4) | fixed target speed | gap-picking, roadside over cars | Is tactics alone enough for day 1? |
+| `paced-dodger` | planned | quota pace, one posture all day | `dodger` | Does "only as fast as it takes" pay? |
+| **`phase-strategist`** | planned | a posture per phase, plus pacing | `dodger` + handling and visibility | **The control: does it earn the badge?** |
+| `phase-strategist-ram` | planned | same | same, seeing through fog | What is seeing through the fog worth? |
+| `jev-strategist` | later | Jev picks the posture | same | Does a model beat the code control? |
+
+### Results so far
+
+All in the player's-eye view (no rung yet reads traffic, so it makes no difference).
+Lockstep, unthrottled, 47 whole games, zero tracker anomalies in any of them:
+
+| Rung | Games | Net cars on day 1 (mean / best) | Passed | Passed by (≥) | Crashes | Roadside |
+|---|---|---|---|---|---|---|
+| `idle` | 3 | 0 / 0 | 0 | 0 | 0 | 63 |
+| `random` | 39 | 0.9 / 7 | 40 | 39 | 12 | 58 |
+| `full-throttle` | 5 | 27.8 / 58 | 113 | 85 | 31 | 25 |
+
+Day 1 needs 200. Nothing has met a quota, so no rung has reached day 2.
+
+---
+
+## 4. The built rungs
+
+### 4.1 `idle`
+
+Presses nothing once the race is running. It isn't quite stationary: the button press
+that starts the race leaves the car at speed 6, the slowest a moving car goes, and
+sticky speed holds it there all day. The road's curves push it into the roadside 54–73
+times a day. Its counter never moves: it passes nothing, and anything that passes it
+does so while the quota sits at its cap, where it leaves no trace.
+
+**What it established:** the harness starts a race, runs the full 13,312-frame day,
+detects game over and shuts MAME down, with no anomalies. That was its only job.
+
+### 4.2 `full-throttle`
+
+Holds the button and never steers. It reaches about 89, and it's the only rung that
+passes cars in any number: 113 a day on average. But 85 of them come back past it,
+because it drives into the back of the car ahead about 31 times a day, and each crash
+leaves it at speed 6 for over two seconds. Its best day netted 58 of the 200.
+
+**What it established:** speed is not the problem. A car that passes 113 cars a day
+would meet the day-1 quota if it kept them. The losses are almost all crashes, which is
+the case for steering.
+
+### 4.3 `random`
+
+Picks a steer (none 2 : left 1 : right 1) and a pedal (accelerate 6 : brake 1 :
+coast 2) and holds each choice for 15 frames, seeded. It finds both roadsides about 58
+times a day and crashes 12 times, and it nets about one car.
+
+**What it established:** the blind baseline, and the full collision vocabulary. It
+produced the left-roadside (`$4x`) and right-roadside (`$5x`) states that
+`full-throttle`, which never steers, mostly can't. Every rung above it must beat a
+mean of 0.9 net cars.
+
+---
+
+## 5. The planned rungs, towards the badge
+
+### 5.1 `dodger` (step 4): tactics alone
+
+A fixed target speed, and a driver that reads traffic every frame:
+
+- **See:** `traffic.visible(traffic.cars(view.ram), view.phase)`: depth and lane of each car.
+- **Pick a lane:** the free lane with the most room ahead, preferring the current one.
+  Steer to it, holding `player_x` at that lane's measured centre.
+- **Dodge:** if the car ahead in the current lane is closer than a threshold, change
+  lane; if no lane is free, **steer for the roadside** (the manual's rule, and the
+  measured costs agree: a quarter of the speed against all of it).
+- **Speed:** accelerate to the target, coast there, brake only to avoid a car that can't be
+  steered round.
+
+**Facts to measure first** (step 4's job, as `contact` and `closing` in §2): which
+`player_x` values touch each lane's cars at depth near 0; how many frames a car takes
+from depth 4 to contact at each speed; the lane centres in `player_x` terms. Measured
+the way step 3 measured visibility, from recorded games, and frozen as tables with tests.
+
+**Done when:** `dodger` meets the day-1 quota on most seeds. If tactics alone can't, the
+gap says how much the strategy loop has to make up.
+
+### 5.2 `paced-dodger`: "only as fast as it takes"
+
+Larry Miller's first tip, as arithmetic: target speed from the pace needed,
+`cars_left / frames_left`, against the pass rate the driver is achieving. Faster when
+behind, slower when comfortably ahead. One posture for the whole day.
+
+The measured quota rules sharpen it. **Front-load the day:** meeting the quota early is
+worth more than meeting it late, because after that nothing can be lost. **Use the cap:**
+at the start of a day, being passed costs nothing, so early aggression is cheap.
+
+### 5.3 `phase-strategist`: the control
+
+A **posture** per phase: target speed, how many depth slots to plan around, the narrowest
+gap to thread, the speed margin when squeezing between cars, whether to use the
+roadside, and when to drop back and let a blocked group reshuffle. The strategist
+chooses it at each `PHASE_CHANGE` and adjusts it at pacing checkpoints. The driver never
+sees the quota or the clock.
+
+A first posture table, from what is measured now:
+
+| Phase | Seconds | Posture | Why |
+|---|---|---|---|
+| Day | 0–51 | fast; bank cars | clear, and the cap makes early losses cheap |
+| Snow | 51–85 | slower; look further ahead | the manual says steering is less responsive (unmeasured: step 5) |
+| Dusk | 85–119 | fast | the road is clear and every car is drawn |
+| Night | 119–154 | fast-ish | tail lights are drawn at every depth, so position and lane stay visible |
+| **Fog** | 154–188 | **slow; react early** | **cars at depth ≥ 4.0 are invisible**: half the usual warning |
+| Night | 188–205 | as night | |
+| Dawn | 205–222 | whatever the pace needs | the deadline; a met quota means coast |
+
+Tuning it is most of the work. Phase drills (PLAN §6.3) make that affordable: save the
+machine at the start of each phase and run only that phase, hundreds of times, instead
+of whole 15-minute games.
+
+**Done when:** it reaches day 5 in the player's-eye view, with a trophy snapshot in the
+run directory, over enough seeds to quote a badge rate with an interval. That is the
+project's first milestone.
+
+### 5.4 `phase-strategist-ram`: the ablation
+
+The same agent given every car RAM holds, including the ones fog hides. One comparison
+on matched seeds. If it scores much higher, the fog is doing what the designer meant;
+if not, fog wasn't the hard part.
+
+### 5.5 `jev-strategist`: a model in the strategy loop
+
+Jev chooses the posture at phase changes and checkpoints, with the same driver, the same
+`Posture` schema and the same asynchronous plan call and lag accounting as Pac-Man's
+`jev-planner`. Decisions are rare (seven phase changes a day plus checkpoints) and the
+driver keeps driving while a plan is pending, so latency should matter less than it did
+in Pac-Man. That's a hypothesis, measured against `phase-strategist` on the same seeds,
+realtime.
+
+### 5.6 What would change the plan
+
+- **If `dodger` already meets every quota,** strategy has little to add until traffic
+  gets denser on later days (`$B8` steps up each day; probably traffic speed, not yet
+  confirmed). Then the interesting fight is days 3–4.
+- **If snow handling turns out to be harsh,** snow, not fog, becomes the phase that
+  decides days, and step 5 moves ahead of the strategist.
+- **If no posture table gets past day 2,** the driver is the bottleneck, not the
+  strategy, and the next rung is a better driver (a model of how traffic moves, so it
+  can plan a path through several cars instead of reacting to the nearest).
+
+---
+
+## 6. Measuring a rung
+
+- **Badge rate:** the share of games that reach day 5, with a Wilson interval. Binary,
+  so it needs many games: about 180 per arm to tell 60% from 75%.
+- **Days completed:** the early signal, while nothing reaches the badge.
+- **Net cars and margin per day:** a day met by 2 cars and one met by 120 are different
+  agents. While quotas are missed, net cars on day 1 is the number to move.
+- **Per phase:** cars gained, crashes, roadside contacts. Failure attribution names the
+  phase that lost the day.
+
+Throughput makes this cheap: a day takes about 10 s unthrottled on its own and 11–14 s
+with 6–8 games in parallel, so a game to the badge takes under a minute. 180 games at 8
+workers is roughly 20 minutes.
+
+```bash
+uv run enduro-agent agents                                  # what exists
+uv run enduro-agent play --agent full-throttle --games 20 --seed 100 --workers 8 --headless --speed 0
+```

@@ -1,7 +1,8 @@
 # Agentic Enduro — Plan
 
 An agent that plays Activision **Enduro** (Atari 2600, 1983) in an emulator, with one
-goal: **earn the Roadbuster badge** by lasting five days or more in the National Enduro.
+goal: **earn the Roadbuster badge**: reach day 5 of the National Enduro, where the game
+puts up its trophy.
 
 This is the third project in the family, after [`../agentic-pac-man`](../agentic-pac-man)
 (built) and [`../agentic-intellivision-utopia`](../agentic-intellivision-utopia)
@@ -21,8 +22,8 @@ this document is the plan and the research behind it.
 
 ## 1. Goals
 
-- **The headline:** an agent that earns the Roadbuster badge, which means it **survives
-  five days**, reliably, and the run is captured with a screenshot of the trophy, the way
+- **The headline:** an agent that earns the Roadbuster badge, which means it **reaches
+  day 5** (four quotas met, 1,100 cars), reliably, and the run is captured with a screenshot of the trophy, the way
   a 1983 player photographed their TV.
 - **The metric is a rate:** the share of games that reach the badge, with a confidence
   interval, over matched seeds. One lucky run is a demo, not a result.
@@ -81,31 +82,35 @@ Designed by Larry Miller, published by Activision in 1983, in 4 KB of 6502 assem
 
 Players photographed the screen and mailed it in for the Roadbuster patch. **[manual]**
 
-**The bar: complete day 5.** That means meeting day 5's quota and surviving to daybreak,
-**1,400 cars in total** (200 + 4 × 300). When it happens, the game **plays a
-congratulatory tune** as the trophy appears. **[decided; from play]**
+**The bar: reach day 5.** **[decided, after step 3 and research]** The trophy is what
+the game awards and what a 1983 player photographed, and it goes up **on the first
+frame of day 5**: it replaces the car icon beside the cars-left counter and stays for
+every day after. Reaching day 5 means meeting the quota on days 1–4: **1,100 cars**
+(200 + 3 × 300), and **4 × 13,312 = 53,248 frames** (14 min 47 s) of racing, since days
+end on the clock. In tracker terms, `days_completed >= 4`, or the `TROPHY` event.
 
-**Detecting it** needs two independent signals, so that neither one can pass a run on
-its own:
-- **RAM:** the day byte reaching 6, or a dedicated trophy flag if the probe finds one.
-- **The tune:** the 2600's sound is written to TIA registers (`AUDC0/1`, `AUDF0/1`,
-  `AUDV0/1` at `$15`–`$1A`), not kept in RAM. A Lua **write tap** on those addresses can
-  log the note sequence, and the tune's signature becomes a fixture. **[inferred:
-  check that MAME 0.289 taps TIA writes on `a2600`]**
+Why not "complete day 5" (1,400 cars), as this section first said:
+- **The game:** day 4 opens with the car icon and 300; day 5 opens with the trophy and
+  300, before a day-5 car is passed. **[step 3, snapshots]**
+- **The manual** ties the patch to the trophy, not to a car count: endure "5 days or more"
+  and "an on-screen racing trophy will pop up"; photograph the screen and mail it in.
+- **Secondary sources:** "Make it to day 5 or beyond. Starting at day 5 a trophy will
+  appear where the car indicator was" (PlusROM High Score Club); "all you have to do is
+  reach day 5" (Old School Gamer Magazine). AtariAge's "Survive 5 game days" and
+  activisionpatches.com's "survive through the 5th day" read either way; the game settles it.
+- **There is no special tune.** The only jingle is the six-note
+  quota-met tune (channel 1, AUDC 12, AUDF 29 23 19 14 19 14), played after *every*
+  day's quota. Day 5 opens in silence. **[step 3, TIA tap]**
 
-The badge counts when both agree. A screenshot of the trophy goes in the run directory.
+Completing day 5 and beyond is still reported, as days completed: it says how far past
+the badge an agent gets.
 
-> **Step 3 found that this section's premise is wrong. The bar needs a decision.**
-> - **The trophy appears when day 5 *begins*.** It replaces the car icon on the quota
->   display (snapshots: day 4 opens with a car and 300, day 5 with the trophy and 300,
->   before a day-5 car is passed), and it stays on every day after. That is after four
->   completed days: **1,100 cars**, not 1,400.
-> - **There is no separate congratulatory tune.** The only jingle is the six-note
->   quota-met tune (channel 1, AUDC 12, AUDF 29 23 19 14 19 14), played one frame after
->   *every* day's quota is met, including day 4's. Day 5 opening is silent.
-> - So the two signals can't be independent as planned. What is available: the day
->   byte reaching 5 (`RaceView.trophy`, event `TROPHY`), the quota-met jingle on day 4
->   (TIA tap) and the trophy icon (snapshot). **[step 3]**
+**Detecting it** takes two signals that don't share a failure:
+- **RAM:** the day byte reaching 5 in a race, with every earlier day ending on its clock
+  and no tracker anomalies (`RaceView.trophy`, event `TROPHY`).
+- **The screen:** a snapshot taken in day 5, its quota-display panel matched against the
+  trophy icon, and kept in the run directory as the photograph. (Needs a snapshot
+  request in the bridge; not built yet.)
 
 ### 2.3 Controls
 
@@ -213,14 +218,14 @@ probing to checking.
 
 | | Pac-Man | Enduro |
 |---|---|---|
-| **Goal** | Maximise score | **Pass a threshold:** survive 5 days. Success is binary |
+| **Goal** | Maximise score | **Pass a threshold:** reach day 5. Success is binary |
 | **Losing** | Three lives, one per collision | **No lives.** Collisions cost time; you lose only by missing a quota at daybreak |
 | **Control** | Hold one of 4 directions; turns happen at junctions | **Continuous:** steer every frame, and set a sticky speed |
 | **When to decide** | At decision points (~185 a game) | **Every frame** for the driver; at **phase changes** and pacing checkpoints for strategy |
 | **The map** | A fixed maze, read once | A road that curves, with cars in 7 depth slots |
 | **What changes over a game** | Level: ghost speed, frightened time | **Phases within each day** (handling and visibility) **and** days (traffic speed and spread) |
 | **Hardware** | Arcade Z80, video RAM tilemap | **2600 6502, 128 bytes of RAM, no video RAM** |
-| **Game length** | Minutes, open-ended | **Five days at the badge,** fixed per day by the clock |
+| **Game length** | Minutes, open-ended | **Four days to the badge** (14 min 47 s), fixed by the clock |
 | **Information** | RAM and screen show the same things | **RAM may show cars the screen hides** in fog and at night (§5.3) |
 
 ### 3.1 The dual loop, keyed by phase
@@ -340,7 +345,7 @@ A `GameView`, built in Python from decoded RAM, never from the raw packet:
 | `road_curve` | current curvature |
 | `cars` | per depth slot: present, lane or x, and whether it's **visible** (§5.3) |
 | `crashed` | in a collision or recovering from one |
-| `trophy` | the badge flag, once found |
+| `trophy` | day ≥ 5: the trophy is on screen |
 | `raw` | escape hatch |
 
 ### 5.2 Capabilities
@@ -354,7 +359,7 @@ A `GameView`, built in Python from decoded RAM, never from the raw packet:
 | `curve` | road curvature | steering through bends |
 | `handling` | measured steering response per phase (§7, step 5) | snow driving |
 | `visibility` | measured visible depth per phase (§5.3) | the player's-eye view |
-| `trophy` | day 5 completed: RAM signal plus the tune's TIA writes | the definition of done |
+| `trophy` | day 5 reached: the day byte, plus the trophy icon in a snapshot | the definition of done |
 
 ### 5.3 Fog and night: what the agent is allowed to see
 
@@ -511,7 +516,7 @@ Each step has a concrete definition of done, as in the sibling projects.
    - **Visible depth per phase** (§5.3): from rendered frames.
    - Whether **being passed adds back to the quota**.
 
-   ✅ Done, except the trophy *definition* (see §2.2). Phases, clock, car slots, visible
+   ✅ Done. The badge is reaching day 5 (§2.2). Phases, clock, car slots, visible
    depth and the trophy are decoded and pinned by fixtures: seven assisted days of clock
    bytes and 3,887 screen observations of occupied slots. Day-phase slot occupancy
    matched the cars drawn in 97% of snapshots.
@@ -538,9 +543,8 @@ Each step has a concrete definition of done, as in the sibling projects.
 ## 8. Concerns and risks
 
 **The goal**
-- **Detecting the badge** relies on a RAM signal and the tune agreeing (§2.2). If MAME
-  can't tap TIA writes, the tune check falls back to MAME's audio output (`-wavwrite`)
-  matched offline.
+- **Detecting the badge** relies on the day byte and a trophy snapshot agreeing (§2.2).
+  The snapshot check needs the bridge to take snapshots on request.
 - **The badge may be easy or very hard for code**, and either is a legitimate finding.
   A frame-perfect driver with exact positions may coast through days 1–3; days 4–5, with
   faster and more spread-out traffic in snow and fog, are where it'll be decided.
@@ -585,7 +589,7 @@ Each step has a concrete definition of done, as in the sibling projects.
 
 ## 9. Open questions
 
-*Settled:* the badge means completing day 5, signalled by the congratulatory tune; the
+*Settled:* the badge means reaching day 5, where the trophy appears (§2.2); the
 player's-eye view is the headline condition.
 
 - **Realtime or lockstep for code agents?** Code is fast enough either way; lockstep is
