@@ -17,6 +17,9 @@ exp_step2_record.py), not assumed:
 * ``$A3`` is the collision state: bit 7 a car crash (speed drops to 6 and stays
   there ~2 s), bit 6 the roadside (costs about a quarter of the speed).
 * Game over freezes the day and quota and drops speed to 0.
+* (Step 3) A day changes, or the game ends, only on the last frame of the day's
+  clock (game/phases.py). The trophy icon replaces the car icon on the quota
+  display **when day 5 begins**, and shows on every day after.
 
 The tracker also records **anomalies**: transitions the model above says cannot
 happen. A whole game with none is step 2's evidence that the model is right.
@@ -28,6 +31,8 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 
 from . import memory_map as mm
+from . import phases
+from .phases import Phase
 
 
 class Mode(StrEnum):
@@ -52,7 +57,13 @@ class Event(StrEnum):
     RECOVERED = "recovered"
     QUOTA_MET = "quota_met"
     NEW_DAY = "new_day"
+    PHASE_CHANGE = "phase_change"
+    TROPHY = "trophy"
     GAME_OVER = "game_over"
+
+
+#: The day on which the game puts the trophy on screen (step 3, from snapshots).
+TROPHY_DAY = 5
 
 
 #: Cars to pass on each day, from the manual; days 1 and 2 confirmed in RAM.
@@ -72,11 +83,18 @@ class RaceView:
     speed: int
     player_x: int
     collision: Collision
+    phase: Phase
+    frames_left: int
     ram: bytes
 
     @property
     def quota_met(self) -> bool:
         return self.mode is Mode.RACING and self.cars_left == 0
+
+    @property
+    def trophy(self) -> bool:
+        """The trophy is on screen: day 5 or later, once a race has run."""
+        return self.mode in (Mode.RACING, Mode.GAME_OVER) and self.day >= TROPHY_DAY
 
 
 def collision_of(byte: int) -> Collision:
@@ -154,6 +172,8 @@ class RaceTracker:
             speed=mm.read(ram, mm.SPEED),
             player_x=mm.signed(mm.read(ram, mm.PLAYER_X)),
             collision=collision_of(mm.read(ram, mm.COLLISION)),
+            phase=phases.phase(ram),
+            frames_left=phases.frames_left(ram),
             ram=ram,
         )
 
@@ -184,6 +204,8 @@ class RaceTracker:
                 self.days.append(DayRecord(day=b.day, start_frame=f))
                 out.append(self._emit(f, Event.RACE_START, day=b.day, cars_left=b.cars_left))
             if b.mode is Mode.GAME_OVER:
+                if a.frames_left != 1:
+                    self._odd(f, f"game over with {a.frames_left} frames of the day left")
                 self._close_day(f, a.cars_left)
                 if b.day != a.day or b.cars_left != a.cars_left:
                     self._odd(f, "game over changed the day or the quota")
@@ -202,10 +224,20 @@ class RaceTracker:
                              f"expected {day_quota(b.day)}")
             if a.cars_left != 0:
                 self._odd(f, f"day {a.day} ended with {a.cars_left} left but the race went on")
+            if a.frames_left != 1:
+                self._odd(f, f"day {a.day} ended with {a.frames_left} frames of its clock left")
             self._close_day(f, a.cars_left)
             self.days.append(DayRecord(day=b.day, start_frame=f))
             out.append(self._emit(f, Event.NEW_DAY, day=b.day, cars_left=b.cars_left))
+            if b.day == TROPHY_DAY:
+                out.append(self._emit(f, Event.TROPHY, day=b.day))
             return out
+
+        if b.phase is not a.phase:
+            out.append(self._emit(f, Event.PHASE_CHANGE, phase=b.phase.value,
+                                  frames_left=b.frames_left))
+        elif b.frames_left != a.frames_left - 1:
+            self._odd(f, f"clock went {a.frames_left} -> {b.frames_left}")
 
         day = self.day
         assert day is not None

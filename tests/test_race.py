@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from agentic_enduro.game import memory_map as mm
+from agentic_enduro.game import phases
 from agentic_enduro.game.race import Collision, Event, Mode, RaceTracker, collision_of
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -26,9 +27,35 @@ def ram(state=0xFF, day=0, cars=0, speed=0, x=0, collision=0) -> bytes:
     return bytes(r)
 
 
-def feed(frames: list[bytes]) -> RaceTracker:
+def clock_bytes(left: int) -> tuple[int, int]:
+    """$B1, $B0 for ``left`` frames left in the day (the inverse of phases.frames_left)."""
+    step = phases.STEPS_PER_DAY - 1 - (left - 1) // phases.STEP_FRAMES
+    low6 = 63 - (step if step <= 27 else step + 12)
+    return 0xC0 | low6, (left - 1) % phases.STEP_FRAMES
+
+
+def with_clock(frames: list[bytes]) -> list[bytes]:
+    """Give synthetic frames a consistent day clock: it counts down every frame
+    and runs out on the last frame before a new day or game over."""
+    lefts = [0] * len(frames)
+    nxt = 500
+    for i in range(len(frames) - 1, -1, -1):
+        a, b = frames[i], frames[i + 1] if i + 1 < len(frames) else None
+        ends = b is not None and (
+            mm.read(b, mm.DAY) != mm.read(a, mm.DAY)
+            or (mm.read(a, mm.GAME_STATE) == 0 and mm.read(b, mm.GAME_STATE) == 0xFF))
+        lefts[i] = nxt = 1 if ends else nxt + 1
+    out = []
+    for f, left in zip(frames, lefts):
+        r = bytearray(f)
+        r[mm.CLOCK.addr - mm.RAM_BASE], r[mm.FRAME_TIMER.addr - mm.RAM_BASE] = clock_bytes(left)
+        out.append(bytes(r))
+    return out
+
+
+def feed(frames: list[bytes], *, clock: bool = True) -> RaceTracker:
     t = RaceTracker()
-    for i, f in enumerate(frames):
+    for i, f in enumerate(with_clock(frames) if clock else frames):
         t.update(i, f)
     return t
 
@@ -142,3 +169,46 @@ def test_recorded_two_day_game_with_a_poked_quota():
     assert t.days_completed == 1
     assert t.days[1].cars_left_at_end == 299
     assert all(d.end_frame - d.start_frame == 13_312 for d in t.days)
+
+
+def test_phase_changes_and_the_trophy():
+    """The trophy appears when day 5 begins (step 3, from snapshots)."""
+    to_zero = [ram(0x00, 1, n) for n in range(199, -1, -1)]
+    frames = START + to_zero + [ram(0x00, 2, 300)]
+    for day in (3, 4, 5):
+        frames += [ram(0x00, day - 1, n) for n in range(299, -1, -1)] + [ram(0x00, day, 300)]
+    t = feed(frames)
+    assert t.anomalies == []
+    trophies = [(f, d) for f, e, d in t.events if e is Event.TROPHY]
+    assert len(trophies) == 1 and trophies[0][1] == {"day": 5}
+    assert t.view.trophy
+
+
+def test_a_day_that_ends_early_is_an_anomaly():
+    to_zero = [ram(0x00, 1, n) for n in range(199, -1, -1)]
+    frames = with_clock(START + to_zero + [ram(0x00, 2, 300)])
+    # Wind the clock back 1,000 frames on day 1, so the day ends with time left.
+    for k in range(2, len(frames) - 1):
+        r = bytearray(frames[k])
+        left = phases.frames_left(frames[k]) + 1000
+        r[mm.CLOCK.addr - mm.RAM_BASE], r[mm.FRAME_TIMER.addr - mm.RAM_BASE] = clock_bytes(left)
+        frames[k] = bytes(r)
+    t = feed(frames, clock=False)
+    assert any("1001 frames of its clock left" in a for a in t.anomalies), t.anomalies
+
+
+def test_phase_change_events_follow_the_clock():
+    from agentic_enduro.game.phases import Phase
+    racing = [ram(0x00, 1, 200) for _ in range(phases.STEP_FRAMES * 13)]
+    frames = with_clock(START + racing)
+    # with_clock counts down from wherever it must end; restart it at a day's start
+    frames = [bytes(f) for f in frames]
+    for k, f in enumerate(frames[2:], start=2):
+        r = bytearray(f)
+        r[mm.CLOCK.addr - mm.RAM_BASE], r[mm.FRAME_TIMER.addr - mm.RAM_BASE] = \
+            clock_bytes(phases.DAY_FRAMES - (k - 2))
+        frames[k] = bytes(r)
+    t = feed(frames, clock=False)
+    changes = [d["phase"] for _, e, d in t.events if e is Event.PHASE_CHANGE]
+    assert changes == [Phase.SNOW.value]
+    assert t.anomalies == []

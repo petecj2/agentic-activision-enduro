@@ -76,8 +76,9 @@ def test_control_code_zero_is_nothing_held():
 
 
 def test_random_agent_is_seeded_and_holds_its_choices():
-    from agentic_enduro.game.race import RaceView, Collision
-    view = RaceView(0, Mode.RACING, 1, 200, 30, 0, Collision.NONE, bytes(128))
+    from agentic_enduro.game.phases import Phase
+    from agentic_enduro.game.race import Collision, RaceView
+    view = RaceView(0, Mode.RACING, 1, 200, 30, 0, Collision.NONE, Phase.DAY, 13_000, bytes(128))
     a, b = agents.make("random"), agents.make("random")
     a.reset(7), b.reset(7)
     run_a = [a.act(view) for _ in range(300)]

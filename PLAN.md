@@ -95,6 +95,18 @@ its own:
 
 The badge counts when both agree. A screenshot of the trophy goes in the run directory.
 
+> **Step 3 found that this section's premise is wrong. The bar needs a decision.**
+> - **The trophy appears when day 5 *begins*.** It replaces the car icon on the quota
+>   display (snapshots: day 4 opens with a car and 300, day 5 with the trophy and 300,
+>   before a day-5 car is passed), and it stays on every day after. That is after four
+>   completed days: **1,100 cars**, not 1,400.
+> - **There is no separate congratulatory tune.** The only jingle is the six-note
+>   quota-met tune (channel 1, AUDC 12, AUDF 29 23 19 14 19 14), played one frame after
+>   *every* day's quota is met, including day 4's. Day 5 opening is silent.
+> - So the two signals can't be independent as planned. What is available: the day
+>   byte reaching 5 (`RaceView.trophy`, event `TROPHY`), the quota-met jingle on day 4
+>   (TIA tap) and the trophy icon (snapshot). **[step 3]**
+
 ### 2.3 Controls
 
 | Input | Effect **[manual]** |
@@ -125,22 +137,23 @@ matches the controls.
 
 The phase order, as community sources describe it:
 
-| # | Phase | What changes | Source |
-|---|---|---|---|
-| 1 | **Day** (sunny) | Clear; the easiest driving | [FAQ] |
-| 2 | **Snow / ice** | White road; **steering is less responsive** | [manual] behaviour, [FAQ] order |
-| 3 | Day again? | Unclear whether clear weather returns before dusk | [inferred] |
-| 4 | **Dusk** | The sky changes colour | [FAQ] |
-| 5 | **Night** | **Only tail lights** are visible | [manual] |
-| 6 | **Fog** | Visibility drops to about **half the screen** | [manual] behaviour, [FAQ] extent |
-| 7 | Night again? | Fog is "a small period"; what follows it is unclear | [FAQ] |
-| 8 | **Dawn** | The day's deadline: **daybreak ends the day** | [manual] |
+**Measured in step 3, and identical on all seven days recorded.** A day is 52 steps of
+256 frames (13,312 frames, 3 min 42 s). `game/phases.py` holds this table:
 
-The lengths of the phases, and whether they're the same every day, **are not published
-anywhere I found.** The manual's advice is to "get to know the timing of the weather and
-lighting conditions", which suggests the schedule is fixed. **[manual, inferred]** An
-audible tone warns that time is running out. **[FAQ]** Measuring the phase schedule is a
-build step (§7, step 3).
+| Phase | Steps | Frames into the day | What changes | Source |
+|---|---|---|---|---|
+| **Day** | 0–11 | 0–3,071 | Clear | [step 3] |
+| **Snow** | 12–19 | 3,072–5,119 | White road; steering less responsive [manual] (not yet measured) | [step 3] |
+| **Dusk** | 20–27 | 5,120–7,167 | Clear road, the sky darkening | [step 3] |
+| **Night** | 28–35 | 7,168–9,215 | Tail lights only, **at every depth** | [step 3] |
+| **Fog** | 36–43 | 9,216–11,263 | **Cars at depth 4.0 and beyond aren't drawn**: half the road | [step 3] |
+| **Night** | 44–47 | 11,264–12,287 | As before | [step 3] |
+| **Dawn** | 48–51 | 12,288–13,311 | Visibility back; daybreak ends the day | [step 3] |
+
+The community order was wrong (it put fog before night) and nobody published lengths.
+The schedule is fixed, as the manual's "get to know the timing" implied. The warning tone
+is a beep (AUDC 4, AUDF 12) every 64 frames from about 33 s before daybreak, heard only
+when the quota isn't met. **[step 3]**
 
 ### 2.5 What the designer says wins
 
@@ -176,12 +189,14 @@ not a result:
 | `$AF` | **Game over** when it reads `$FF`, but it is **also `$FF` in attract mode**; `$01` just after Reset, `$00` while racing | [ALE] **[spike]** |
 | `$96` | **Speed**: rises with the button, falls with brake, holds when released; 6 is the slowest a running car goes; a car crash drops it to 6 for ~2 s | **[step 2]** |
 | `$A3` | **Collision**: 0 clear; bit 7 car crash, bit 6 roadside; bit 4 the side; low nibble a countdown | **[step 2]** |
-| `$B1` | **Time left**: in the ALE source, commented out. Falls through a day but doesn't reset at a new one (`$FF`, `$BF`, `$7F`) | [ALE] [step 2] |
-| `$9B`–`$A1` | Seven **car slots**, in order of distance; bit flags carry presence and something else | [OCAtari] |
+| `$B1` | **Day clock**: steps down every 256 frames, 52 steps a day (12 values skipped after step 27); top bits advance per day | [ALE] **[step 3]** |
+| `$B0` | **Frame timer** under the clock. Frames left = (51 − step) × 256 + `$B0` + 1, exact | **[step 3]** |
+| `$9B`–`$A1` | **Car slots**, nearest first; bit 4 clear centre lane, else bit 0 right/left | [OCAtari] **[step 3]** |
+| `$BB` | **Scroll**: depth = slot + `$BB`/256 | [OCAtari] **[step 3]** |
+| `$B8` | Steps up each new day (`$18` `$1F` `$26` `$29` `$2C` `$2D` `$2E`): probably traffic speed | [step 3], unconfirmed |
 | `$AE` | **Player x**: signed offset from the road centre, left positive, about −26..+24; curves drift it | [OCAtari] **[step 2]** |
 | `$A2` | "Changes depending on turn": probably road curvature | [OCAtari] |
 | `$B4` | Player vertical offset | [OCAtari] |
-| `$BB` | Perspective / scroll; bits 3–4 used for scaling | [OCAtari] |
 | `$EA` | Player's Y during a crash animation | [OCAtari] |
 
 OCAtari indexes RAM from `$80`, so its `ram[45]` is `$AD`; the two sources agree on the
@@ -361,8 +376,9 @@ Visible depth per phase is **measured, not guessed**: render frames from the emu
 note the furthest slot whose car is actually drawn, and freeze it as a table with a
 verification test, the way Pac-Man froze its maze.
 
-If it turns out the game really drops distant cars from RAM in fog, the two views are
-the same, and the question goes away.
+**Measured in step 3:** RAM does keep the far cars in fog, so the question stands. The
+player's-eye view masks depth ≥ 4.0 in fog and nothing else; night draws tail lights at
+every depth, so position and lane stay visible (`game/traffic.py`, `VISIBLE_DEPTH`).
 
 ### 5.4 The ladder
 
@@ -494,6 +510,11 @@ Each step has a concrete definition of done, as in the sibling projects.
      tune's signature as a test fixture.
    - **Visible depth per phase** (§5.3): from rendered frames.
    - Whether **being passed adds back to the quota**.
+
+   ✅ Done, except the trophy *definition* (see §2.2). Phases, clock, car slots, visible
+   depth and the trophy are decoded and pinned by fixtures: seven assisted days of clock
+   bytes and 3,887 screen observations of occupied slots. Day-phase slot occupancy
+   matched the cars drawn in 97% of snapshots.
 4. **Driver, clear weather:** `dodger` completes day 1 on most seeds. Collision geometry
    (how close is a hit) and car speed per day measured, not assumed.
 5. **Handling model:** step responses per phase. Hold a steer for N frames and record

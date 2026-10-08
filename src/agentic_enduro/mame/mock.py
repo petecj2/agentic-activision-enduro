@@ -69,11 +69,20 @@ class FakeEnduro:
         if self.race_at is None or self.frame < self.race_at:
             return
         if self.frame == self.race_at:
+            self._set(mm.CLOCK, 0xFF)
+            self._set(mm.FRAME_TIMER, 0xFF)
             self._set(mm.GAME_STATE, 0x00)
             self._set(mm.DAY, 1)
             self._set(mm.QUOTA_HI, _bcd(2))
             self._set(mm.QUOTA_LO, _bcd(0))
             self._set(mm.SPEED, 6)  # the slowest a running car goes
+        else:
+            # The day clock: $B0 every frame, $B1 every 256 (no 12-value skip:
+            # the mock never runs past step 27).
+            timer = self._get(mm.FRAME_TIMER)
+            if timer == 0:
+                self._set(mm.CLOCK, self._get(mm.CLOCK) - 1)
+            self._set(mm.FRAME_TIMER, timer - 1)
         speed = self._get(mm.SPEED)
         if self.pedal == "ACCEL" and self.frame % 4 == 0:
             speed = min(speed + 1, 0x7F)

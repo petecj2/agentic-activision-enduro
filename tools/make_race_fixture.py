@@ -14,7 +14,8 @@ from pathlib import Path
 from agentic_enduro.game import memory_map as mm
 
 #: The addresses race.py reads, in fixture column order.
-COLUMNS = (mm.GAME_STATE, mm.DAY, mm.QUOTA_LO, mm.QUOTA_HI, mm.SPEED, mm.PLAYER_X, mm.COLLISION)
+COLUMNS = (mm.GAME_STATE, mm.DAY, mm.QUOTA_LO, mm.QUOTA_HI, mm.SPEED, mm.PLAYER_X, mm.COLLISION,
+           mm.CLOCK, mm.FRAME_TIMER)
 
 
 def cut(ram: bytes) -> bytes:

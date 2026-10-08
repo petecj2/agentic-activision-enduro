@@ -50,11 +50,25 @@ COLLISION = Address(0xA3, "collision",
                     "0 clear; bit 7 car crash, bit 6 roadside; bit 4 the side "
                     "(roadside: 0 left, 1 right); low nibble a countdown",
                     Status.VERIFIED, "step 2 traces")
-CLOCK = Address(0xB1, "clock", "falls through the day but does not reset at a new day "
-                "($FF at day 1's start, $BF at day 2's, $7F at day 2's end); meaning unknown", Status.CANDIDATE,
-                "ALE (commented out), step 2 traces")
+CLOCK = Address(0xB1, "clock",
+                "day clock: steps down once every 256 frames, 52 steps a day; low six bits "
+                "count 63..0 skipping 12 values after step 27; top two bits advance per day",
+                Status.VERIFIED, "step 3, 7 assisted days")
+FRAME_TIMER = Address(0xB0, "frame_timer", "counts down by one every frame; wraps into the clock",
+                      Status.VERIFIED, "step 3")
+CAR_SLOTS = Address(0x9B, "car_slots",
+                    "first of seven depth slots $9B-$A1, nearest first; 0 empty; bit 4 clear "
+                    "centre lane, else bit 0 picks right (1) or left (0); bits 5-7 not decoded",
+                    Status.VERIFIED, "OCAtari, step 3 against 1,889 snapshots")
+SCROLL = Address(0xBB, "scroll",
+                 "how far between slots the traffic is: depth = slot + $BB/256; cars shift a "
+                 "slot when it wraps", Status.VERIFIED, "step 3")
+TRAFFIC_LEVEL = Address(0xB8, "traffic_level",
+                        "steps up at each new day ($18, $1F, $26, $29, $2C, $2D, $2E); "
+                        "probably traffic speed", Status.CANDIDATE, "step 3")
 
-ALL = (QUOTA_LO, QUOTA_HI, DAY, GAME_STATE, SPEED, PLAYER_X, COLLISION, CLOCK)
+ALL = (QUOTA_LO, QUOTA_HI, DAY, GAME_STATE, SPEED, PLAYER_X, COLLISION, CLOCK, FRAME_TIMER,
+       CAR_SLOTS, SCROLL, TRAFFIC_LEVEL)
 
 
 def read(ram: bytes, address: Address) -> int:

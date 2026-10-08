@@ -11,6 +11,9 @@
 --   SPIKE_POKES     optional: "frame:addr:value,..." (hex addr/value) RAM writes,
 --                   applied before that frame runs. For probing only: a poked
 --                   run is not a game.
+--   SPIKE_ASSIST_DAYS optional N: on days 1..N, whenever the quota is above 1,
+--                   set it to 1, so the next car passed meets it the game's own
+--                   way. Probing only, like SPIKE_POKES.
 --
 -- Lua does I/O only. Every interpretation happens in Python (spike/*.py).
 
@@ -84,10 +87,17 @@ local function apply(f)
 end
 
 local gameover_at, raced
+local assist_days = tonumber(os.getenv("SPIKE_ASSIST_DAYS") or "")
 while frame < frames do
   apply(frame)
   for _, pk in ipairs(pokes) do
     if pk[1] == frame then mem:write_u8(pk[2], pk[3]) end
+  end
+  if assist_days then
+    local day, hi, lo = mem:read_u8(0xAD), mem:read_u8(0xAC), mem:read_u8(0xAB)
+    if mem:read_u8(0xAF) == 0 and day >= 1 and day <= assist_days and (hi > 0 or lo > 1) then
+      mem:write_u8(0xAC, 0); mem:write_u8(0xAB, 1)
+    end
   end
   emu.wait_next_frame()
   local bytes = {}
