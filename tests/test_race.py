@@ -212,3 +212,21 @@ def test_phase_change_events_follow_the_clock():
     changes = [d["phase"] for _, e, d in t.events if e is Event.PHASE_CHANGE]
     assert changes == [Phase.SNOW.value]
     assert t.anomalies == []
+
+
+def test_realtime_tolerates_skipped_frames_and_lockstep_does_not():
+    """In realtime the game runs on while the agent decides: a frame can pass
+    unreported. Lockstep reports every frame, so a skip there is an anomaly."""
+    frames = with_clock(START + [ram(0x00, 1, 200) for _ in range(20)])
+    skipped = frames[:10] + frames[11:]          # one frame never reported
+    strict = feed(skipped, clock=False)
+    assert any("clock went" in a for a in strict.anomalies)
+    live = RaceTracker(max_skip=30)
+    for i, f in enumerate(skipped):
+        live.update(i, f)
+    assert live.anomalies == []
+    backwards = frames[:10] + [frames[8]] + frames[11:]
+    live = RaceTracker(max_skip=30)
+    for i, f in enumerate(backwards):
+        live.update(i, f)
+    assert any("clock went" in a for a in live.anomalies)  # never backwards

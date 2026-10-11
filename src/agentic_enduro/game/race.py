@@ -123,6 +123,11 @@ class RaceTracker:
     """Feed it every frame's RAM; it keeps the mode and emits events."""
 
     raced: bool = False
+    #: Frames that may go by unreported between two updates. 0 in lockstep, where
+    #: every frame is reported; in realtime the game runs on while the agent
+    #: decides, and a live paced-dodger game skipped single frames 35 times in
+    #: 80,066. The clock may then advance by up to 1 + max_skip per update.
+    max_skip: int = 0
     view: RaceView | None = None
     days: list[DayRecord] = field(default_factory=list)
     events: list[tuple[int, Event, dict]] = field(default_factory=list)
@@ -204,7 +209,7 @@ class RaceTracker:
                 self.days.append(DayRecord(day=b.day, start_frame=f))
                 out.append(self._emit(f, Event.RACE_START, day=b.day, cars_left=b.cars_left))
             if b.mode is Mode.GAME_OVER:
-                if a.frames_left != 1:
+                if not 1 <= a.frames_left <= 1 + self.max_skip:
                     self._odd(f, f"game over with {a.frames_left} frames of the day left")
                 self._close_day(f, a.cars_left)
                 if b.day != a.day or b.cars_left != a.cars_left:
@@ -225,7 +230,7 @@ class RaceTracker:
                              f"expected {day_quota(b.day)}")
             if a.cars_left != 0:
                 self._odd(f, f"day {a.day} ended with {a.cars_left} left but the race went on")
-            if a.frames_left != 1:
+            if not 1 <= a.frames_left <= 1 + self.max_skip:
                 self._odd(f, f"day {a.day} ended with {a.frames_left} frames of its clock left")
             self._close_day(f, a.cars_left)
             self.days.append(DayRecord(day=b.day, start_frame=f))
@@ -240,7 +245,7 @@ class RaceTracker:
         if b.phase is not a.phase:
             out.append(self._emit(f, Event.PHASE_CHANGE, phase=b.phase.value,
                                   frames_left=b.frames_left))
-        elif b.frames_left != a.frames_left - 1:
+        elif not 1 <= a.frames_left - b.frames_left <= 1 + self.max_skip:
             self._odd(f, f"clock went {a.frames_left} -> {b.frames_left}")
 
         day = self.day

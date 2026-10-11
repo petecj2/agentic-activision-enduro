@@ -37,6 +37,10 @@ AFTER_GAME_OVER = 60
 #: the frame is unambiguously day 5 with the trophy drawn.
 TROPHY_SNAP_DELAY = 60
 
+#: In realtime, frames that may pass unreported between two exchanges before the
+#: tracker calls it an anomaly. A live game skipped at most one at a time.
+REALTIME_MAX_SKIP = 30
+
 #: The perturbation's ranges, as validated in step 0.
 IDLE_FRAMES = (30, 150)
 OPENING_STEER_FRAMES = (0, 30)
@@ -103,7 +107,9 @@ def play_session(server: BridgeServer, agent: agents.Agent, seed: int, recorder:
     snap_at: int | None = None
     held: Control | None = None
     try:
-        server.wait_for_hello(timeout=step_timeout)
+        hello = server.wait_for_hello(timeout=step_timeout)
+        if hello.mechanism == "realtime":
+            tracker.max_skip = REALTIME_MAX_SKIP
         for i in range(max_frames):
             state = server.recv_state(timeout=step_timeout)
             n_events = len(tracker.events)
