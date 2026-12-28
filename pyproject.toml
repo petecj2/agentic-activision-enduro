@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "An agent that plays Activision Enduro on a local MAME install, aiming for the Roadbuster badge"
 readme = "README.md"
 authors = [
-    { name = "Pete Johnson", email = "374976+petecj2@users.noreply.github.com" }
+    { name = "Pete Johnson" }
 ]
 requires-python = ">=3.13"
 
