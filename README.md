@@ -19,8 +19,8 @@ days. **There is no language model in it.**
 
 The finding: **when a game puts a premium on reaction time and little on strategy, a
 deterministic agent is the right tool.** In fog a car reaches you 19–24 frames after it
-appears, and a lane change takes 26; the language models measured in the sibling
-Pac-Man project answer in 11–33 frames. What the badge needs is near-perfect eyesight,
+appears, and a lane change takes 26; the language models measured in the
+[Pac-Man project](https://github.com/petecj2/agentic-pac-man) answer in 11–33 frames. What the badge needs is near-perfect eyesight,
 fast reactions, and exact command of steering, acceleration and braking, all of which
 code provides. Because code alone reached the goal, no model was put in the loop. See
 [white-paper-draft.md](white-paper-draft.md).
@@ -83,4 +83,14 @@ time.
 - [white-paper-draft.md](white-paper-draft.md): the short write-up.
 - [spike/RESULTS.md](spike/RESULTS.md): the first emulator spike.
 
-A companion to [agentic-pac-man](../agentic-pac-man), whose harness this reuses.
+A companion to [agentic-pac-man](https://github.com/petecj2/agentic-pac-man), whose
+harness this reuses.
+
+## Part of the Agentic Arcade white paper
+
+This is the paper's pure reaction-time task: *Research code where it's fast. Models
+where it's uncertain. Memory where it's repeatable.* The other two projects are
+[agentic-pac-man](https://github.com/petecj2/agentic-pac-man) (is a task strategic or
+tactical?) and
+[agentic-intellivision-utopia](https://github.com/petecj2/agentic-intellivision-utopia)
+(a strategy game, with agent memory).
